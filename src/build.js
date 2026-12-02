@@ -27,12 +27,12 @@ import {
   getVersionPathPrefix,
   prependAgentDirectiveToMarkdown,
 } from './agent-docs.js';
-import { normalizeBasePath, withBasePath, logoFiles } from './site-config.js';
+import { normalizeBasePath, withBasePath, logoFiles, monogramSvg, monogramAccent } from './site-config.js';
 import { collectRedirects, writeRedirectArtifacts, redirectStubHtml } from './redirects.js';
 import { writeFeeds } from './feeds.js';
 import { shutdownOgImagePool } from './og-image.js';
 import { buildSearchEntries } from './search-index.js';
-import { getI18nConfig, localeDocsDir, getSidebarForLocale, discoverLocales, localeUrlPrefix } from './i18n.js';
+import { getI18nConfig, discoverTranslations, localeDocsDir, getSidebarForLocale, discoverLocales, localeUrlPrefix } from './i18n.js';
 import { loadHooks } from './hooks.js';
 import { PREFERS_MARKDOWN_SRC } from './negotiation.js';
 import { extractCodeExamples } from './mcp/code-examples.js';
@@ -110,7 +110,10 @@ function firstVisibleId(config, pagesData) {
  * the URL is "/", and its relative content links were written for the page's own
  * folder, so they 404 from the root. `urlPrefix` is basePath + locale + version.
  */
-async function writeRootIndexStub({ dir, firstId, urlPrefix = '', config, outputTracker = null }) {
+async function writeRootIndexStub({ dir, firstId, urlPrefix = '', config, outputTracker = null, pageIds = null }) {
+  // A page named `index` is already written to <dir>/index.html. A stub there would
+  // replace it with a redirect to /index, which hosts serve as index.html: a loop.
+  if (pageIds && pageIds.includes('index')) return;
   const to = `${urlPrefix}/${firstId}`;
   const baseUrl = (config.url || '').replace(/\/$/, '');
   const dest = path.join(dir, 'index.html');
@@ -337,13 +340,12 @@ export async function build({
     }
   }
 
-  // Copy favicon assets
-  const assetsDir = path.join(__dirname, 'assets');
-  for (const f of ['favicon-32x32.png', 'favicon-16x16.png', 'apple-touch-icon.png']) {
-    await copyFileIfChanged(path.join(assetsDir, f), path.join(outDir, f), buildOptions.incremental);
-    outputTracker.protect(path.join(outDir, f));
+  // Generated monogram favicon when none is configured or detected
+  if (!config.favicon) {
+    await writeFileIfChanged(path.join(outDir, 'favicon.svg'), monogramSvg(config.name, monogramAccent(siteTheme)), buildOptions.incremental);
+    outputTracker.protect(path.join(outDir, 'favicon.svg'));
+    console.log(`  ${pc.green('✓')} Generated favicon.svg`);
   }
-  console.log(`  ${pc.green('✓')} Copied favicon assets`);
 
   // Copy custom favicon if configured
   if (config.favicon) {
@@ -560,16 +562,18 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
     }
 
     profiler.start('html');
+    const translations = await discoverTranslations(cwd, getI18nConfig(config));
     const { reused } = await writePageHtmlBatch(
       Object.entries(pagesData).map(([id, { meta, html, isApiPage }]) => [
         id,
-        { meta, html, isApiPage, destHtml: path.join(outDir, `${id}.html`) },
+        { meta, html, isApiPage, translated: [...(translations.get(id) || [])].sort(), destHtml: path.join(outDir, `${id}.html`) },
       ]),
       async (id, { meta, html, isApiPage }) => renderPage({
         config, siteTheme, id, meta, html, draftPageIds,
         specData: (isApiPage || isHybrid) ? specData : null,
         apiMeta: (isApiPage || isHybrid) ? apiMeta : null,
         pdfManifest,
+        translations,
         ogImagePath: getOgImagePath(buildOptions, meta, id),
         titleMap,
         navMeta,
@@ -584,7 +588,7 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
     if (reused) console.log(`  ${pc.dim('○')} Reused ${reused} cached page${reused !== 1 ? 's' : ''}`);
 
     if (publishedIds.length) {
-      await writeRootIndexStub({ dir: outDir, firstId: firstVisibleId(config, pagesData), urlPrefix: basePath, config, outputTracker });
+      await writeRootIndexStub({ dir: outDir, firstId: firstVisibleId(config, pagesData), urlPrefix: basePath, config, outputTracker, pageIds: Object.keys(pagesData) });
     }
 
     console.log(`  ${pc.green('✓')} Built ${built} page${built !== 1 ? 's' : ''} + shared assets${draftNote}${skippedNote}`);
@@ -828,7 +832,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
     for (const file of await writeUpdateFeeds({ pagesData: defaultPagesData, config, outDir: defaultDir, urlPrefix: `${basePath}/${defaultVersion}` })) outputTracker.add(file);
 
     if (publishedIds.length) {
-      await writeRootIndexStub({ dir: defaultDir, firstId: firstVisibleId(config, defaultPagesData), urlPrefix: `${basePath}/${defaultVersion}`, config, outputTracker });
+      await writeRootIndexStub({ dir: defaultDir, firstId: firstVisibleId(config, defaultPagesData), urlPrefix: `${basePath}/${defaultVersion}`, config, outputTracker, pageIds: Object.keys(defaultPagesData) });
     }
     if (buildOptions.llmsTxt || buildOptions.searchIndex) {
       profiler.start('llms');
@@ -975,7 +979,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
       for (const id of vPublishedIds) if (id !== 'index') outputTracker.add(path.join(versionDir, `${id}.html`));
 
       if (vPublishedIds.length) {
-        await writeRootIndexStub({ dir: versionDir, firstId: firstVisibleId(versionConf, versionPagesData), urlPrefix: `${basePath}/${entry.version}`, config: versionConf, outputTracker });
+        await writeRootIndexStub({ dir: versionDir, firstId: firstVisibleId(versionConf, versionPagesData), urlPrefix: `${basePath}/${entry.version}`, config: versionConf, outputTracker, pageIds: Object.keys(versionPagesData) });
       }
       if (pdfOptions.enabled) {
         await generatePdfs({ outDir: versionDir, config: versionConf, pagesData: versionPagesData, pdfOptions });
@@ -1999,6 +2003,7 @@ async function buildLocalePages({ config, cwd, outDir, locale, i18n, siteTheme, 
   const localeParsed = [];
 
   const defaultDocsDir = path.join(cwd, 'docs');
+  const translations = await discoverTranslations(cwd, i18n);
   await Promise.all(pageIds.map(async (id) => {
     // Untranslated pages fall back to the default-locale source so every sidebar link
     // in the locale site resolves; their canonical points at the default-locale page.
@@ -2045,10 +2050,10 @@ async function buildLocalePages({ config, cwd, outDir, locale, i18n, siteTheme, 
   await writePageHtmlBatch(
     localeParsed.map(({ id, meta, html, isApiPage, untranslated }) => [
       id,
-      { meta, html, isApiPage, untranslated, destHtml: path.join(localeOutDir, `${id}.html`) },
+      { meta, html, isApiPage, untranslated, translated: [...(translations.get(id) || [])].sort(), destHtml: path.join(localeOutDir, `${id}.html`) },
     ]),
     async (id, { meta, html, untranslated }) => renderPage({
-      config: localeConfig, siteTheme, id, meta, html, draftPageIds, specData, apiMeta, pdfManifest, locale,
+      config: localeConfig, siteTheme, id, meta, html, draftPageIds, specData, apiMeta, pdfManifest, locale, translations,
       ogImagePath: getOgImagePath(buildOptions, meta, id),
       titleMap: localeTitleMap,
       navMeta: localeNavMeta,
@@ -2074,7 +2079,7 @@ async function buildLocalePages({ config, cwd, outDir, locale, i18n, siteTheme, 
 
   const publishedIds = Object.keys(localePagesData);
   if (publishedIds.length) {
-    await writeRootIndexStub({ dir: localeOutDir, firstId: firstVisibleId(localeConfig, localePagesData), urlPrefix: localeUrlPrefix(locale, i18n.defaultLocale, basePath), config, outputTracker });
+    await writeRootIndexStub({ dir: localeOutDir, firstId: firstVisibleId(localeConfig, localePagesData), urlPrefix: localeUrlPrefix(locale, i18n.defaultLocale, basePath), config, outputTracker, pageIds: Object.keys(localePagesData) });
   }
 
   if (pagesUseMath(localePagesData)) await writeKatexAssets(localeOutDir);

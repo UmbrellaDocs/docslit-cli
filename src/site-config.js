@@ -2,6 +2,8 @@
  * Site customization helpers: basePath, analytics, head/css/navbar/footer.
  */
 import { renderIcon } from './nav-icons.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { normalizeNavbar, normalizeSocials, normalizeLogo } from './navigation.js';
 
 export function normalizeBasePath(raw) {
@@ -134,7 +136,7 @@ export function logoFiles(config) {
 /** Logo markup parts: <img> for light/dark, link target, optional text. */
 export function resolveLogo(config, { basePath = '', offline = false, assetPrefix = '' } = {}) {
   const raw = normalizeLogo(config.logo);
-  const fallback = 'favicon-32x32.png';
+  const fallback = config.favicon || 'favicon.svg';
   const toSrc = (p) => {
     if (!p) return '';
     if (/^(https?:)?\/\//i.test(p) || p.startsWith('data:')) return p;
@@ -186,14 +188,92 @@ export function buildFooterHtml(footer, basePath = '') {
   return `<footer class="site-footer"><div class="site-footer-inner">${columnsHtml}${bottomRow}</div></footer>`;
 }
 
+/** Document title from `seo.titleTemplate` (%s = page title, %site% = site name); default "<page> — <site>". */
+export function applyTitleTemplate(template, pageTitle, siteName) {
+  if (typeof template !== 'string' || !template.includes('%s')) return `${pageTitle} — ${siteName}`;
+  return template.replace(/%site%|%s/g, (m) => (m === '%s' ? pageTitle : siteName));
+}
+
+/** Schema.org Organization node for the page JSON-LD, or null when no name is known. */
+export function organizationJsonLd(config, logoPath = '') {
+  const org = config.seo?.organization || {};
+  const name = org.name || config.name;
+  if (!name) return null;
+  const baseUrl = (config.url || '').replace(/\/$/, '');
+  const node = { '@type': 'Organization', name };
+  const url = org.url || baseUrl;
+  if (url) node.url = url;
+  if (baseUrl && logoPath && !/^(https?:)?\/\//i.test(logoPath) && !logoPath.startsWith('data:')) {
+    node.logo = `${baseUrl}${normalizeBasePath(config.basePath)}/${String(logoPath).replace(/^\/+/, '')}`;
+  }
+  const sameAs = normalizeSocials(config.footer?.socials).map((s) => s.href).filter((h) => /^https?:\/\//i.test(h));
+  if (sameAs.length) node.sameAs = sameAs;
+  return node;
+}
+
 export function faviconLinks(config, assetPrefix = '') {
   if (config.favicon) {
     const href = config.favicon.startsWith('http') ? config.favicon : assetPrefix + (config.favicon.startsWith('/') ? config.favicon.slice(1) : config.favicon);
     return `<link rel="icon" href="${escAttr(href)}">`;
   }
-  return `<link rel="icon" type="image/png" sizes="32x32" href="${assetPrefix}favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="${assetPrefix}favicon-16x16.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="${assetPrefix}apple-touch-icon.png">`;
+  return `<link rel="icon" type="image/svg+xml" href="${escAttr(assetPrefix)}favicon.svg">`;
+}
+
+const MONOGRAM_ACCENT = '#111827';
+
+/** Generated favicon: rounded square in the accent colour with the site name's first letter. */
+export function monogramSvg(name, accent) {
+  const color = /^#[0-9a-f]{3,8}$/i.test(String(accent || '')) ? accent : MONOGRAM_ACCENT;
+  const text = String(name || '').trim();
+  let first = text.slice(0, 2);
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+    first = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)][0]?.segment || '';
+  } else first = [...text][0] || '';
+  const letter = escXml((first || 'D').toUpperCase());
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${color}"/><text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="38" font-weight="700" fill="#fff">${letter}</text></svg>
+`;
+}
+
+function escXml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+/** Accent colour for the monogram from the resolved site theme, or the neutral default. */
+export function monogramAccent(siteTheme) {
+  const c = siteTheme?.colors || siteTheme?.light || {};
+  const v = c['--dl-accent'] || c.accent || c.primary;
+  return /^#[0-9a-f]{3,8}$/i.test(String(v || '')) ? v : MONOGRAM_ACCENT;
+}
+
+const BRAND_DIRS = ['', 'docs/assets', 'assets', 'public', 'images'];
+
+/**
+ * Find favicon/logo files by convention. Returns { favicon?, logo? } with paths relative to the
+ * project root; `logo` is a string, or { light, dark } when a logo-dark file sits next to it.
+ */
+export async function detectBrandAssets(cwd) {
+  const exists = async (rel) => { try { return (await fs.stat(path.join(cwd, rel))).isFile(); } catch { return false; } };
+  const find = async (names) => {
+    for (const dir of BRAND_DIRS) {
+      for (const n of names) {
+        const rel = dir ? `${dir}/${n}` : n;
+        if (await exists(rel)) return rel;
+      }
+    }
+    return null;
+  };
+  const out = {};
+  const favicon = await find(['favicon.svg', 'favicon.ico', 'favicon.png']);
+  if (favicon) out.favicon = favicon;
+  for (const dir of BRAND_DIRS) {
+    const base = dir ? `${dir}/` : '';
+    const light = (await exists(`${base}logo.svg`)) ? `${base}logo.svg` : (await exists(`${base}logo.png`)) ? `${base}logo.png` : null;
+    if (!light) continue;
+    const dark = (await exists(`${base}logo-dark.svg`)) ? `${base}logo-dark.svg` : (await exists(`${base}logo-dark.png`)) ? `${base}logo-dark.png` : null;
+    out.logo = dark ? { light, dark } : light;
+    break;
+  }
+  return out;
 }
 
 function escHtml(s) {

@@ -33,6 +33,33 @@
       ],
       "description": "Base URL for \"edit this page\" links. Auto-detected from the git remote when omitted."
     },
+    "seo": {
+      "type": "object",
+      "description": "Search engine and social metadata options.",
+      "properties": {
+        "titleTemplate": {
+          "type": "string",
+          "description": "Template for the browser/document title. %s is the page title and %site% the site name, for example \"%s | Acme Docs\". Default: \"<page title> — <site name>\". A page's headline frontmatter still takes precedence."
+        },
+        "organization": {
+          "type": "object",
+          "description": "Organization published in the page JSON-LD (schema.org publisher).",
+          "properties": {
+            "name": { "type": "string", "description": "Organization name. Defaults to the site name." },
+            "url": { "type": "string", "description": "Organization URL. Defaults to the site url." }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "issueUrl": {
+      "oneOf": [
+        { "type": "string" },
+        { "type": "boolean" }
+      ],
+      "description": "Adds a \"Report an issue\" link next to \"Edit this page\". A string is the base URL of a new-issue form (for example https://github.com/org/repo/issues/new). true derives it from editUrl when that points at github.com or gitlab.com. The form opens prefilled with the page title and URL. Default: no link."
+    },
     "sidebar": {
       "description": "Sidebar navigation. An array of groups, or the string \"auto\" to generate the whole sidebar from the docs/ folder.",
       "oneOf": [
@@ -213,10 +240,10 @@
     },
     "favicon": {
       "type": "string",
-      "description": "Path to a favicon file in the project, or an http(s) URL. Defaults to the bundled DocsLit favicon."
+      "description": "Path to a favicon file in the project, or an http(s) URL. When omitted, favicon.svg, favicon.ico or favicon.png is looked up at the project root, then in docs/assets, assets, public and images. If none is found, a generated monogram favicon (first letter of the site name) is used."
     },
     "logo": {
-      "description": "Logo: a path string, or { light, dark, href, text, height } for light/dark wordmarks (the site name is then not repeated beside it).",
+      "description": "Logo: a path string, or { light, dark, href, text, height } for light/dark wordmarks (the site name is then not repeated beside it). When omitted, logo.svg or logo.png (plus logo-dark.svg or logo-dark.png for the dark variant) is looked up at the project root, then in docs/assets, assets, public and images.",
       "oneOf": [
         {
           "type": "string"

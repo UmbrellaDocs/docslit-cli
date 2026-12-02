@@ -846,6 +846,9 @@ Lazy-loaded image with click-to-zoom lightbox (keyboard accessible, Escape close
   - `width` (number): Width in pixels.
   - `height` (number): Height in pixels.
   - `no-zoom` (boolean): Disable the click-to-zoom lightbox.
+  - `loading` (string): Loading hint passed to the inner img: "lazy" (default) or "eager". The first content image is set to eager at build time.
+  - `decoding` (string): Decoding hint passed to the inner img: "async" (default), "sync" or "auto".
+  - `fetchpriority` (string): Fetch priority passed to the inner img: "high", "low" or "auto".
 
 ```markdown
 <wc-image src="/images/architecture.png" dark-src="/images/architecture-dark.png" alt="System architecture" width="800" no-zoom></wc-image>

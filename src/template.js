@@ -3,12 +3,12 @@ import { buildComponents, buildComponentChunks, chunksForHtml } from './componen
 import { codePreUpgradeCss } from './components/code.js';
 import { componentPageCss } from './components/page-css.js';
 import { findGroupForPage, toLabel } from './sidebar.js';
-import { getAnnouncement, hashAnnouncementMessage, getAllPageIds } from './config.js';
+import { getAnnouncement, hashAnnouncementMessage, getAllPageIds, resolveIssueUrl } from './config.js';
 import {
   NAV_TOKENS_CSS, NAV_RULES_CSS, NAV_RUNTIME_JS, buildNavState, buildSidebarHtml, renderTabsBar, renderSidebarTabs,
   renderAnchors, withApiTab, docsPageAttrs, bodyClassesFor, pageClientInfo, pageHeaderHtml, esc as navEsc,
 } from './nav-chrome.js';
-import { hasTabs, tabIdForPage, tabLabel, resolvePageOptions, buildLayoutCss, contextualFor, normalizeContextual, pageNavMeta, isNoindexMeta } from './navigation.js';
+import { hasTabs, tabIdForPage, tabLabel, resolvePageOptions, buildLayoutCss, contextualFor, normalizeContextual, pageNavMeta, isNoindexMeta, normalizeLogo } from './navigation.js';
 import { contextualItems, contextualItemsHtml, contextualMenuHtml, CONTEXTUAL_RUNTIME } from './contextual.js';
 import { renderIcon } from './nav-icons.js';
 import { renderMarkdown } from './unified.js';
@@ -26,6 +26,8 @@ import {
   resolveLogo,
   buildFooterHtml,
   faviconLinks,
+  applyTitleTemplate,
+  organizationJsonLd,
 } from './site-config.js';
 import { buildLocaleSwitcherHtml, buildHreflangTags, getI18nConfig } from './i18n.js';
 import { assetCacheKey, readAssetCache, writeAssetCache } from './build-cache.js';
@@ -71,7 +73,7 @@ export async function renderShell({ config: baseConfig, siteTheme = null, mode =
   const config = withApiTab(baseConfig, !!specData);
   const siteTitle = config.name || 'DocsLit';
   const basePath = normalizeBasePath(config.basePath);
-  // Offline sites are opened via file://, so absolute ("/favicon-32x32.png") URLs
+  // Offline sites are opened via file://, so absolute ("/favicon.svg") URLs
   // resolve to the filesystem root. Root-level assets are reached relative to the
   // shell: versioned offline shells live in <version>/, one level below them.
   const offlineAssetPrefix = offline && versionConfig && currentVersion
@@ -112,9 +114,11 @@ export async function renderShell({ config: baseConfig, siteTheme = null, mode =
   const versionScript = versionConfig
     ? `<script>window.__DOCSLIT_VERSIONS__ = ${JSON.stringify({ current: currentVersion, default: versionConfig.default, list: versionConfig.list })};</script>`
     : '';
-  const editUrlScript = config.editUrl
+  const issueBase = resolveIssueUrl(config);
+  const editUrlScript = (config.editUrl
     ? `<script>window.__DOCSLIT_EDIT_URL__ = ${JSON.stringify(config.editUrl)};</script>`
-    : '';
+    : '') + (issueBase ? `<script>window.__DOCSLIT_ISSUE_URL__ = ${JSON.stringify(issueBase)};</script>` : '')
+    + (typeof config.seo?.titleTemplate === 'string' ? `<script>window.__DOCSLIT_TITLE_TEMPLATE__ = ${JSON.stringify(config.seo.titleTemplate)};</script>` : '');
   const basePathScript = `<script>window.__DOCSLIT_BASE_PATH__=${JSON.stringify(basePath)};window.__DOCSLIT_LOCALE__=${JSON.stringify(currentLocale)};</script>`;
   const playgroundScript = config.playground?.proxyUrl
     ? `<script>window.__DOCSLIT_PLAYGROUND_PROXY__=${JSON.stringify(config.playground.proxyUrl)};</script>`
@@ -248,7 +252,7 @@ ${appBlock}
 </html>`;
 }
 
-export async function renderPage({ config: baseConfig, siteTheme = null, id, meta, html, draftPageIds = [], versionConfig = null, currentVersion = null, specData = null, apiMeta = null, pdfManifest = null, locale = null, ogImagePath = null, titleMap = null, navMeta = null, untranslated = false, searchEnabled = true, llmsEnabled = baseConfig.build?.llmsTxt !== false }) {
+export async function renderPage({ config: baseConfig, siteTheme = null, id, meta, html, draftPageIds = [], versionConfig = null, currentVersion = null, specData = null, apiMeta = null, pdfManifest = null, locale = null, ogImagePath = null, titleMap = null, navMeta = null, untranslated = false, translations = null, searchEnabled = true, llmsEnabled = baseConfig.build?.llmsTxt !== false }) {
   const config = withApiTab(baseConfig, !!specData);
   const basePath = normalizeBasePath(config.basePath);
   const i18n = getI18nConfig(config);
@@ -267,9 +271,11 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   const versionScript = versionConfig
     ? `<script>window.__DOCSLIT_VERSIONS__ = ${JSON.stringify({ current: currentVersion, default: versionConfig.default, list: versionConfig.list })};</script>`
     : '';
-  const editUrlScript = config.editUrl
+  const issueBase = resolveIssueUrl(config);
+  const editUrlScript = (config.editUrl
     ? `<script>window.__DOCSLIT_EDIT_URL__ = ${JSON.stringify(config.editUrl)};</script>`
-    : '';
+    : '') + (issueBase ? `<script>window.__DOCSLIT_ISSUE_URL__ = ${JSON.stringify(issueBase)};</script>` : '')
+    + (typeof config.seo?.titleTemplate === 'string' ? `<script>window.__DOCSLIT_TITLE_TEMPLATE__ = ${JSON.stringify(config.seo.titleTemplate)};</script>` : '');
   const basePathScript = `<script>window.__DOCSLIT_BASE_PATH__=${JSON.stringify(basePath)};window.__DOCSLIT_LOCALE__=${JSON.stringify(currentLocale)};</script>`;
   const playgroundScript = config.playground?.proxyUrl
     ? `<script>window.__DOCSLIT_PLAYGROUND_PROXY__=${JSON.stringify(config.playground.proxyUrl)};</script>`
@@ -293,7 +299,7 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   const depth = id.split('/').length - 1;
   const assetPrefix = '../'.repeat(depth);
   const importMap = buildImportMap('static', null, assetPrefix);
-  const chrome = buildSiteChrome(config, { basePath, locale: currentLocale, pageId: id, assetPrefix });
+  const chrome = buildSiteChrome(config, { basePath, locale: currentLocale, pageId: id, assetPrefix, translatedLocales: translations?.get(id) || new Set(), untranslated });
 
   let seoTags = '';
   if (desc) seoTags += `\n  <meta name="description" content="${escHtml(desc)}">`;
@@ -328,6 +334,8 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   if (desc) jsonLd.description = desc;
   if (canonicalUrl) jsonLd.url = canonicalUrl;
   if (baseUrl) jsonLd.isPartOf.url = baseUrl;
+  const orgNode = organizationJsonLd(config, normalizeLogo(config.logo)?.light || config.favicon || 'favicon.svg');
+  if (orgNode) jsonLd.publisher = orgNode;
 
   const groupName = findGroupForPage(config.sidebar || [], id);
   const activeTab = tabsOn ? (config.tabs || []).find((t) => t.id === nav.activeTabId) : null;
@@ -364,7 +372,7 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   const pageInfo = pageClientInfo(config, id, meta);
   const pageAttrs = docsPageAttrs({ ...pageInfo, tab: nav.activeTabId || pageInfo.tab }, nav);
   const robotsTag = (isNoindexMeta(meta) || nav.hidden.has(id)) ? '\n  <meta name="robots" content="noindex">' : '';
-  const documentTitle = pageOptions.headline || `${pageTitle} — ${siteTitle}`;
+  const documentTitle = pageOptions.headline || applyTitleTemplate(config.seo?.titleTemplate, pageTitle, siteTitle);
   const bodyClasses = [apiClass.trim(), ...bodyClassesFor(nav)].filter(Boolean).join(' ');
 
   const page = `<!DOCTYPE html>
@@ -602,7 +610,7 @@ function buildAnnouncementRuntime() {
 })();`;
 }
 
-function buildSiteChrome(config, { basePath = '', offline = false, locale = 'en', pageId = '', assetPrefix = '' } = {}) {
+function buildSiteChrome(config, { basePath = '', offline = false, locale = 'en', pageId = '', assetPrefix = '', translatedLocales = null, untranslated = false } = {}) {
   const i18n = getI18nConfig(config);
   let cssLink = '';
   if (config.css) {
@@ -624,7 +632,7 @@ function buildSiteChrome(config, { basePath = '', offline = false, locale = 'en'
     navbarMobile: navbar.mobile,
     footer: buildFooterHtml(config.footer, basePath),
     localeSwitcher: buildLocaleSwitcherHtml({ i18n, currentLocale: locale, basePath, pageId, offline }),
-    hreflang: pageId ? buildHreflangTags({ i18n, config, pageId, basePath }) : '',
+    hreflang: pageId ? buildHreflangTags({ i18n, config, pageId, basePath, translatedLocales, untranslated }) : '',
   };
 }
 
@@ -636,7 +644,7 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   const pageHref = (id) => (nav ? nav.hrefFor(id) : (offline ? '#' + id : (basePath || '') + '/' + id));
   const logoImgs = logo.variants
     ? `<img class="nav-logo-icon nav-logo-light" src="${escHtml(logo.light)}" alt="${escHtml(siteTitle)}"><img class="nav-logo-icon nav-logo-dark" src="${escHtml(logo.dark)}" alt="" aria-hidden="true">`
-    : `<img class="nav-logo-icon" src="${escHtml(logo.light || '/favicon-32x32.png')}" alt="${escHtml(siteTitle)}">`;
+    : `<img class="nav-logo-icon" src="${escHtml(logo.light || '/favicon.svg')}" alt="${escHtml(siteTitle)}">`;
   const logoAttrs = `${logo.variants ? ' data-logo-variants' : ''}${logo.wordmark ? ' data-logo-wordmark' : ''}${logo.height ? ` style="--logo-h:${Number(logo.height)}px"` : ''}`;
   const logoText = logo.wordmark ? logo.text : siteTitle;
   let modeLinksHtml = '';
@@ -1342,9 +1350,22 @@ function _buildPrevNext(id) {
   const next = !_noNav && idx >= 0 && idx < all.length-1 ? _nb(all[idx+1]) : null;
   let h = _buildFeedback(id);
   var editBase = window.__DOCSLIT_EDIT_URL__;
-  if (editBase) {
-    var editHref = editBase.replace(/\\/+$/, '') + '/' + id + '.md';
-    h += '<div class="page-edit"><a href="' + _escHtml(editHref) + '" target="_blank" rel="noopener noreferrer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit this page</a></div>';
+  var issueBase = window.__DOCSLIT_ISSUE_URL__;
+  if (editBase || issueBase) {
+    h += '<div class="page-edit">';
+    if (editBase) {
+      var editHref = editBase.replace(/\\/+$/, '') + '/' + id + '.md';
+      h += '<a href="' + _escHtml(editHref) + '" target="_blank" rel="noopener noreferrer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit this page</a>';
+    }
+    if (issueBase) {
+      var _h1 = document.querySelector('#docs-content h1');
+      var _title = 'Docs: ' + ((_h1 && _h1.textContent.trim()) || document.title || id);
+      var _body = location.href.split('#')[0] + '\\n\\n';
+      var _gl = issueBase.indexOf('/-/issues/new') > -1;
+      var issueHref = issueBase + (issueBase.indexOf('?') > -1 ? '&' : '?') + (_gl ? 'issue[title]=' : 'title=') + encodeURIComponent(_title) + '&' + (_gl ? 'issue[description]=' : 'body=') + encodeURIComponent(_body);
+      h += '<a href="' + _escHtml(issueHref) + '" target="_blank" rel="noopener noreferrer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> Report an issue</a>';
+    }
+    h += '</div>';
   }
   if (!prev && !next) return h;
   h += '<nav class="page-nav">';
@@ -1620,6 +1641,12 @@ function _escHtml(s) {
 function _itemLabel(el) {
   var l = el.querySelector('.sidebar-item-label, .api-nav-label');
   return (l || el).textContent.trim();
+}
+function _docTitle(t) {
+  var tpl = window.__DOCSLIT_TITLE_TEMPLATE__;
+  if (typeof tpl !== 'string' || tpl.indexOf('%s') < 0) return t + ' \u2014 ' + _siteName();
+  var site = _siteName();
+  return tpl.replace(/%site%|%s/g, function(m){ return m === '%s' ? t : site; });
 }
 function _siteName() {
   var n = document.querySelector('.nav-logo');
@@ -1987,7 +2014,7 @@ async function loadPage(id, el) {
     if (isApi) document.body.classList.add('api-layout'); else document.body.classList.remove('api-layout');
     _switchSidebarMode(isApi ? 'api' : 'docs');
     if (meta.title) {
-      document.title = meta.title + ' — ' + _siteName();
+      document.title = _docTitle(meta.title);
       _setBreadcrumb(id, meta.title);
       var sidebarEl = document.querySelector('.sidebar-item[data-page="' + id + '"]');
       if (sidebarEl) {
@@ -2076,9 +2103,13 @@ async function loadPage(id, el) {
   _applyPageInfo(_pageInfoFromDoc(doc));
   const remoteContent = doc.getElementById('docs-content');
   window.__DOCSLIT_FB_OFF__ = !!(remoteContent && remoteContent.hasAttribute('data-feedback-off'));
-  const pageTitle = doc.querySelector('title')?.textContent?.split(' — ')[0] || '';
+  var _hasTpl = typeof window.__DOCSLIT_TITLE_TEMPLATE__ === 'string';
+  const fullTitle = doc.querySelector('title')?.textContent || '';
+  const pageTitle = _hasTpl
+    ? ((doc.querySelector('#docs-content h1') || {}).textContent || fullTitle).trim()
+    : fullTitle.split(' — ')[0];
   if (pageTitle) {
-    document.title = pageTitle + ' — ' + _siteName();
+    document.title = _hasTpl ? fullTitle : _docTitle(pageTitle);
     _setBreadcrumb(id, pageTitle);
   }
   var remoteDesc = doc.querySelector('meta[name="description"]');
@@ -2173,7 +2204,7 @@ async function loadPage(id, el) {
   if (isApi) document.body.classList.add('api-layout'); else document.body.classList.remove('api-layout');
   _switchSidebarMode(isApi ? 'api' : 'docs');
   if (meta.title) {
-    document.title = meta.title + ' — ' + _siteName();
+    document.title = _docTitle(meta.title);
     _setBreadcrumb(id, meta.title);
   }
   var metaDescEl = document.querySelector('meta[name="description"]');
@@ -3357,6 +3388,7 @@ wc-accordion:is(:not(:defined),[data-dl-defer]), wc-expandable:is(:not(:defined)
 .page-edit a { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--text3); text-decoration: none; transition: color .15s; }
 .page-edit a:hover { color: var(--accent); }
 .page-edit a svg { flex-shrink: 0; }
+.page-edit a + a { margin-left: 18px; }
 
 /* PREV / NEXT */
 .page-nav { display: flex; justify-content: space-between; gap: 12px; margin: 56px 0 0; padding-top: 24px; border-top: 1px solid var(--border); }

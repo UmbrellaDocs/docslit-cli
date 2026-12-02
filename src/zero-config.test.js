@@ -33,6 +33,9 @@ describe('zero-config projects', () => {
     expect(r.stdout).toContain('No docslit.json found');
     const html = await fs.readFile(path.join(dir, 'dist/index.html'), 'utf8').catch(() => '');
     const page = await fs.readFile(path.join(dir, 'dist/guide/setup.html'), 'utf8');
+    // docs/index.md is the root page itself, not a redirect stub to /index (a loop)
+    expect(html).toContain('<title>Welcome Home');
+    expect(html).not.toContain('Redirecting');
     expect(page).toContain('<title>Set Up Guide');
     expect(page).toContain('Welcome Home');
     expect(html + page).toContain('guide/setup');

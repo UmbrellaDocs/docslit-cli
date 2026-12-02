@@ -128,3 +128,191 @@ describe('split component modules for static builds', () => {
     expect(html.indexOf('rel="modulepreload"')).toBeGreaterThan(html.indexOf('<script type="importmap">'));
   });
 });
+
+describe('first content image loads eagerly', () => {
+  it('promotes only the first image and respects author attributes', async () => {
+    const html = await renderMarkdown('![a](a.png)\n\n![b](b.png#dark=c.png)\n\n<img src="d.png" loading="lazy">');
+    const tags = html.match(/<wc-image[^>]*>/g);
+    expect(tags[0]).toContain('loading="eager"');
+    expect(tags[0]).toContain('fetchpriority="high"');
+    expect(tags[0]).toContain('decoding="auto"');
+    expect(tags[1]).toContain('loading="lazy"');
+    expect(tags[1]).not.toContain('fetchpriority');
+    expect(tags[2]).toContain('loading="lazy"');
+    const kept = await renderMarkdown('<img src="x.png" loading="lazy">');
+    expect(kept).toContain('loading="lazy"');
+    expect(kept).not.toContain('fetchpriority');
+    expect(kept).not.toContain('decoding');
+    const two = await renderMarkdown('<img src="x.png" loading="lazy">\n\n![b](b.png)');
+    const t = two.match(/<wc-image[^>]*>/g);
+    expect(t[1]).toContain('loading="lazy"');
+    expect(t[1]).not.toContain('fetchpriority');
+  });
+
+  it('wc-image forwards loading hints to its inner img', async () => {
+    const js = await buildComponentsFile();
+    expect(js).toContain("loading=${this.loading||'lazy'}");
+    expect(js).toContain('fetchpriority=${this.fetchpriority||nothing}');
+  });
+});
+
+describe('report an issue link', () => {
+  it('derives the issue form from editUrl', async () => {
+    const { resolveIssueUrl } = await import('./config.js');
+    const gh = 'https://github.com/acme/docs/blob/main/docs';
+    expect(resolveIssueUrl({ issueUrl: true, editUrl: gh })).toBe('https://github.com/acme/docs/issues/new');
+    expect(resolveIssueUrl({ issueUrl: true, editUrl: `https://www.draftview.app/edit?url=${gh}` })).toBe('https://github.com/acme/docs/issues/new');
+    expect(resolveIssueUrl({ issueUrl: true, editUrl: 'https://gitlab.com/grp/sub/proj/-/blob/main/docs' })).toBe('https://gitlab.com/grp/sub/proj/-/issues/new');
+    expect(resolveIssueUrl({ issueUrl: true, editUrl: 'https://example.com/edit' })).toBeNull();
+    expect(resolveIssueUrl({ issueUrl: true })).toBeNull();
+    expect(resolveIssueUrl({ editUrl: gh })).toBeNull();
+    expect(resolveIssueUrl({ issueUrl: 'https://x.test/new?a=1' })).toBe('https://x.test/new?a=1');
+  });
+
+  it('injects the issue URL and renders the link client side', async () => {
+    const base = { name: 'T', sidebar: [{ group: 'G', pages: ['intro'] }] };
+    const on = await renderShell({ config: { ...base, issueUrl: 'https://github.com/a/b/issues/new' }, mode: 'dev', port: 3000 });
+    expect(on).toContain('window.__DOCSLIT_ISSUE_URL__ = "https://github.com/a/b/issues/new"');
+    expect(on).toContain('Report an issue</a>');
+    expect(on).toContain("'issue[title]='");
+    const off = await renderShell({ config: base, mode: 'dev', port: 3000 });
+    expect(off).not.toContain('window.__DOCSLIT_ISSUE_URL__ =');
+  });
+});
+
+describe('logo and favicon by convention', () => {
+  it('detects brand assets in order and pairs logo-dark', async () => {
+    const { detectBrandAssets } = await import('./site-config.js');
+    const fsp = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'dl-brand-'));
+    try {
+      expect(await detectBrandAssets(dir)).toEqual({});
+      await fsp.mkdir(path.join(dir, 'public'), { recursive: true });
+      await fsp.mkdir(path.join(dir, 'docs/assets'), { recursive: true });
+      await fsp.writeFile(path.join(dir, 'public/favicon.png'), 'x');
+      await fsp.writeFile(path.join(dir, 'public/logo.png'), 'x');
+      expect(await detectBrandAssets(dir)).toEqual({ favicon: 'public/favicon.png', logo: 'public/logo.png' });
+      await fsp.writeFile(path.join(dir, 'docs/assets/favicon.ico'), 'x');
+      await fsp.writeFile(path.join(dir, 'docs/assets/logo.svg'), 'x');
+      await fsp.writeFile(path.join(dir, 'docs/assets/logo-dark.png'), 'x');
+      expect(await detectBrandAssets(dir)).toEqual({ favicon: 'docs/assets/favicon.ico', logo: { light: 'docs/assets/logo.svg', dark: 'docs/assets/logo-dark.png' } });
+      await fsp.writeFile(path.join(dir, 'favicon.png'), 'x');
+      await fsp.writeFile(path.join(dir, 'favicon.svg'), 'x');
+      expect((await detectBrandAssets(dir)).favicon).toBe('favicon.svg');
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('loadConfig applies detection but explicit config wins', async () => {
+    const { loadConfig } = await import('./config.js');
+    const fsp = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'dl-brand-'));
+    try {
+      await fsp.mkdir(path.join(dir, 'docs'));
+      await fsp.writeFile(path.join(dir, 'docs/a.md'), '# A');
+      await fsp.writeFile(path.join(dir, 'favicon.svg'), 'x');
+      await fsp.writeFile(path.join(dir, 'logo.svg'), 'x');
+      await fsp.writeFile(path.join(dir, 'docslit.json'), JSON.stringify({ name: 'T', sidebar: [{ group: 'G', pages: ['a'] }], favicon: 'mine.ico' }));
+      const cfg = await loadConfig(dir);
+      expect(cfg.favicon).toBe('mine.ico');
+      expect(cfg.logo).toBe('logo.svg');
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('renders a monogram favicon and uses it for the nav logo', async () => {
+    const { monogramSvg, monogramAccent, faviconLinks, resolveLogo } = await import('./site-config.js');
+    const svg = monogramSvg('<ünit & co', '#336699');
+    expect(svg).toContain('fill="#336699"');
+    expect(svg).toContain('>&lt;</text>');
+    expect(monogramSvg('élan', '#abc')).toContain('>É</text>');
+    expect(monogramSvg('日本語', 'url(x)')).toContain('fill="#111827"');
+    expect(monogramSvg('日本語', '#111827')).toContain('>日</text>');
+    expect(monogramAccent({ colors: { accent: '#ff0000' } })).toBe('#ff0000');
+    expect(monogramAccent(null)).toBe('#111827');
+    const links = faviconLinks({ name: 'T' }, '/x/');
+    expect(links).toBe('<link rel="icon" type="image/svg+xml" href="/x/favicon.svg">');
+    expect(faviconLinks({ name: 'T', favicon: 'a/b.ico' })).toBe('<link rel="icon" href="a/b.ico">');
+    expect(resolveLogo({ name: 'T' }).light).toBe('/favicon.svg');
+    expect(resolveLogo({ name: 'T', favicon: 'docs/assets/favicon.png' }).light).toBe('/docs/assets/favicon.png');
+    expect(resolveLogo({ name: 'T', logo: 'l.svg', favicon: 'f.png' }).light).toBe('/l.svg');
+  });
+});
+
+describe('SEO extras', () => {
+  const base = { name: 'Acme', url: 'https://docs.acme.test', sidebar: [{ group: 'G', pages: ['intro'] }] };
+
+  it('applies seo.titleTemplate to the document title and the client', async () => {
+    const { renderPage } = await import('./template.js');
+    const cfg = { ...base, seo: { titleTemplate: '%s | %site% <Docs>' } };
+    const html = await renderPage({ config: cfg, id: 'intro', meta: { title: 'Intro' }, html: '<h1>Intro</h1>' });
+    expect(html).toContain('<title>Intro | Acme &lt;Docs&gt;</title>');
+    expect(html).toContain('<meta property="og:title" content="Intro">');
+    expect(html).toContain('window.__DOCSLIT_TITLE_TEMPLATE__ = "%s | %site% <Docs>"');
+    const app = await buildAppFile('static');
+    expect(app).toContain('function _docTitle(t)');
+    expect(app).not.toContain("meta.title + ' — '");
+    const plain = await renderPage({ config: base, id: 'intro', meta: { title: 'Intro' }, html: '<h1>Intro</h1>' });
+    expect(plain).toContain('<title>Intro — Acme</title>');
+    expect(plain).not.toContain('__DOCSLIT_TITLE_TEMPLATE__');
+    const head = await renderPage({ config: cfg, id: 'intro', meta: { title: 'Intro', headline: 'Custom' }, html: '<h1>Intro</h1>' });
+    expect(head).toContain('<title>Custom</title>');
+  });
+
+  it('emits a valid Organization publisher in the JSON-LD', async () => {
+    const { renderPage } = await import('./template.js');
+    const cfg = { ...base, logo: 'assets/logo.svg', footer: { socials: { github: 'https://github.com/acme', x: 'x.com/acme' } }, seo: { organization: { name: 'Acme Inc' } } };
+    const html = await renderPage({ config: cfg, id: 'intro', meta: { title: 'Intro' }, html: '<h1>Intro</h1>' });
+    const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+    expect(ld['@type']).toBe('TechArticle');
+    expect(ld.publisher).toEqual({
+      '@type': 'Organization', name: 'Acme Inc', url: 'https://docs.acme.test',
+      logo: 'https://docs.acme.test/assets/logo.svg', sameAs: ['https://github.com/acme', 'https://x.com/acme'],
+    });
+    const noUrl = await renderPage({ config: { name: 'Acme', logo: 'l.svg', sidebar: base.sidebar }, id: 'intro', meta: { title: 'Intro' }, html: '<h1>Intro</h1>' });
+    const ld2 = JSON.parse(noUrl.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+    expect(ld2.publisher).toEqual({ '@type': 'Organization', name: 'Acme' });
+  });
+
+  it('lists hreflang alternates only for translated pages', async () => {
+    const { discoverTranslations, getI18nConfig, buildHreflangTags } = await import('./i18n.js');
+    const { renderPage } = await import('./template.js');
+    const fsp = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'dl-i18n-'));
+    try {
+      await fsp.mkdir(path.join(dir, 'docs.fr/sub'), { recursive: true });
+      await fsp.writeFile(path.join(dir, 'docs.fr/intro.md'), '# Intro');
+      await fsp.writeFile(path.join(dir, 'docs.fr/sub/deep.md'), '# Deep');
+      const cfg = { ...base, i18n: { defaultLocale: 'en', locales: ['en', 'fr', 'de'] }, sidebar: [{ group: 'G', pages: ['intro', 'other', 'sub/deep'] }] };
+      const i18n = getI18nConfig(cfg);
+      const translations = await discoverTranslations(dir, i18n);
+      expect([...translations.get('intro')]).toEqual(['fr']);
+      expect(translations.has('other')).toBe(false);
+      expect(translations.has('sub/deep')).toBe(true);
+      const tags = (id) => buildHreflangTags({ i18n, config: cfg, pageId: id, translatedLocales: translations.get(id) || new Set() });
+      expect(tags('intro')).toBe([
+        '<link rel="alternate" hreflang="en" href="https://docs.acme.test/intro">',
+        '<link rel="alternate" hreflang="fr" href="https://docs.acme.test/fr/intro">',
+        '<link rel="alternate" hreflang="x-default" href="https://docs.acme.test/intro">',
+      ].join('\n  '));
+      expect(tags('other')).toBe('');
+      const defaultPage = await renderPage({ config: cfg, id: 'other', meta: { title: 'O' }, html: '<h1>O</h1>', translations });
+      expect(defaultPage).not.toContain('hreflang');
+      const translated = await renderPage({ config: cfg, id: 'intro', meta: { title: 'I' }, html: '<h1>I</h1>', translations });
+      expect(translated).toContain('hreflang="fr"');
+      expect(translated).not.toContain('hreflang="de"');
+      const fallback = await renderPage({ config: cfg, id: 'intro', locale: 'de', untranslated: true, meta: { title: 'I' }, html: '<h1>I</h1>', translations });
+      expect(fallback).not.toContain('hreflang');
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true });
+    }
+  });
+});

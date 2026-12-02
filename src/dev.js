@@ -18,7 +18,7 @@ import { parseFrontmatter, titleFromMarkdown } from './frontmatter.js';
 import { renderShell } from './template.js';
 import { resolveSiteTheme, parseThemeConfig } from './themes.js';
 import { initHighlighter } from './highlighter.js';
-import { normalizeBasePath, logoFiles } from './site-config.js';
+import { normalizeBasePath, logoFiles, monogramSvg, monogramAccent } from './site-config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -412,8 +412,11 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
   // KaTeX CSS + fonts (math is rendered at build/parse time; only the stylesheet is client-side)
   app.use('/katex', express.static(katexDistDir()));
 
-  // Serve favicon assets from src/assets/
-  app.use(express.static(path.join(__dirname, 'assets')));
+  // Generated monogram favicon (when none is configured or detected)
+  app.get('/favicon.svg', (req, res, next) => {
+    if (config.favicon) return next();
+    res.type('image/svg+xml').send(monogramSvg(config.name, monogramAccent(siteTheme)));
+  });
 
   // Serve custom user components
   app.use('/components', express.static(path.join(cwd, 'components')));
@@ -421,7 +424,7 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
   // Configured logo files live at the project root (build copies them to the same relative path).
   app.use((req, res, next) => {
     const rel = req.path.replace(/^\//, '');
-    if (!logoFiles(config).some((f) => f.replace(/^\/+/, '') === rel)) return next();
+    if (![...logoFiles(config), ...(config.favicon ? [config.favicon] : [])].some((f) => f.replace(/^\/+/, '') === rel)) return next();
     const resolved = path.resolve(cwd, rel);
     if (!resolved.startsWith(cwd + path.sep) || !existsSync(resolved)) return next();
     res.sendFile(resolved);

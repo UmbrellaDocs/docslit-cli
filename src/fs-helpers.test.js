@@ -355,7 +355,7 @@ describe('build filesystem behavior', () => {
     const dist = path.join(dir, 'dist');
     const oldTime = new Date('2001-01-01T00:00:00Z');
     const stableFiles = ['intro.html', 'second.html', 'intro.md', 'second.md',
-      'index.html', 'docslit.css', 'docslit.js', 'docslit-app.js', 'flexsearch.js', 'favicon-32x32.png',
+      'index.html', 'docslit.css', 'docslit.js', 'docslit-app.js', 'flexsearch.js', 'favicon.svg',
       'llms.txt', 'llms-full.txt', 'search-index.json', 'mcp-server.js', '.well-known/agent.json',
       '_headers', '_middleware.js', 'functions/_middleware.js', 'vercel.json'];
     for (const file of stableFiles) await utimes(path.join(dist, file), oldTime, oldTime);

@@ -11,6 +11,7 @@ function warnOnce(msg) {
   _warned.add(msg);
   console.warn(`  Warning: ${msg}`);
 }
+import { detectBrandAssets } from './site-config.js';
 import { setMathConfig } from './math.js';
 import { initPythonApi } from './api-python/site.js';
 import { execFile } from 'node:child_process';
@@ -73,6 +74,11 @@ export async function loadConfig(cwd) {
     if (!parsed.editUrl) {
       parsed.editUrl = await detectEditUrl(cwd);
     }
+    if (!parsed.favicon || !parsed.logo) {
+      const found = await detectBrandAssets(cwd);
+      if (!parsed.favicon && found.favicon) parsed.favicon = found.favicon;
+      if (!parsed.logo && found.logo) parsed.logo = found.logo;
+    }
     setMathConfig(parsed.math);
     await initPythonApi(parsed, cwd);
     return await expandAllSidebars(parsed, cwd, { warn: warnOnce });
@@ -80,6 +86,23 @@ export async function loadConfig(cwd) {
     console.error(`  Error: could not load docslit.json: ${e.message}`);
     process.exit(1);
   }
+}
+
+/**
+ * Base URL of the "new issue" form for the "Report an issue" link, or null for no link.
+ * `issueUrl` is a string (used as is), or `true` (derived from a github.com / gitlab.com `editUrl`).
+ */
+export function resolveIssueUrl(config) {
+  const v = config?.issueUrl;
+  if (typeof v === 'string') return v.trim() || null;
+  if (v !== true || typeof config.editUrl !== 'string') return null;
+  const m = config.editUrl.match(/(?:^|[/=@])(github\.com|gitlab\.com)[/:]([^/?#\s]+(?:\/[^/?#\s]+)*?)\/(?:-\/)?(?:blob|tree|edit)\//);
+  if (!m) return null;
+  const repo = m[2].replace(/\.git$/, '');
+  if (!repo.includes('/')) return null;
+  return m[1] === 'github.com'
+    ? `https://github.com/${repo}/issues/new`
+    : `https://gitlab.com/${repo}/-/issues/new`;
 }
 
 export async function detectEditUrl(dir) {
