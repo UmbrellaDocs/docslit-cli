@@ -435,7 +435,7 @@ class _CbBase extends LitElement {
     const isLight=this._resolvedTheme==='light';
     const themeLabel=isLight?'Dark code theme':'Light code theme';
     return html\`<div class="actions" @keydown=\${(e)=>this._menuKey(e)}>
-      \${nocopy?nothing:html\`<button class="btn copy \${this._copied?'copied':''}" type="button" aria-label="Copy code" @click=\${()=>this._copy(getText())}>\${this._copied?_CB_SVG_CHECK:_CB_SVG_COPY}<span class="btn-label">\${this._copied?'Copied':'Copy'}</span></button>\`}
+      \${nocopy?nothing:html\`<button part="copy-button" class="btn copy \${this._copied?'copied':''}" type="button" aria-label="Copy code" @click=\${()=>this._copy(getText())}>\${this._copied?_CB_SVG_CHECK:_CB_SVG_COPY}<span class="btn-label">\${this._copied?'Copied':'Copy'}</span></button>\`}
       <div class="menu-wrap"><button class="btn" type="button" aria-label="Code options" aria-haspopup="menu" aria-expanded=\${this._menuOpen?'true':'false'} @click=\${()=>this._toggleMenu()}>\${_CB_SVG_DOTS}</button>\${this._menuOpen?html\`<div class="menu" role="menu"><button class="menu-item" role="menuitem" type="button" @click=\${()=>this._switchTheme()}>\${isLight?_CB_SVG_MOON:_CB_SVG_SUN}<span>\${themeLabel}</span></button></div>\`:nothing}</div>
       <span class="sr" role="status" aria-live="polite">\${this._copied?'Copied to clipboard':''}</span>
     </div>\`;
@@ -519,8 +519,8 @@ class WcCodeBlock extends _CbBase {
     const hasHead=!!(o.filename||o.language||o.icon);
     const getText=()=>item.code;
     const ann=this._ann;
-    return html\`<div class=\${this._wrapClass(hasHead?'':'no-head')} @keydown=\${(e)=>this._annKey(e)}>
-      \${hasHead?html\`<div class="header"><div class="hd-title">\${o.icon?html\`<span class="ico"><wc-icon name=\${o.icon}></wc-icon></span>\`:nothing}<span class="name">\${o.filename||langName}</span></div>\${o.filename&&langName?html\`<span class="lang">\${langName}</span>\`:nothing}\${this._actions(o.nocopy,getText)}</div>\`:(o.nocopy?nothing:html\`<div class="float">\${this._actions(false,getText)}</div>\`)}
+    return html\`<div part="root" class=\${this._wrapClass(hasHead?'':'no-head')} @keydown=\${(e)=>this._annKey(e)}>
+      \${hasHead?html\`<div class="header" part="header"><div class="hd-title">\${o.icon?html\`<span class="ico"><wc-icon name=\${o.icon}></wc-icon></span>\`:nothing}<span class="name">\${o.filename||langName}</span></div>\${o.filename&&langName?html\`<span class="lang">\${langName}</span>\`:nothing}\${this._actions(o.nocopy,getText)}</div>\`:(o.nocopy?nothing:html\`<div class="float">\${this._actions(false,getText)}</div>\`)}
       \${this._panel(item,'b')}
       \${ann?html\`<div class="ann-pop" role="dialog" aria-label=\${'Annotation '+ann.n} style="left:\${ann.left}px;top:\${ann.top}px;width:\${ann.w}px"><span class="ann-num" aria-hidden="true">\${ann.n}</span><div class="ann-body">\${unsafeHTML(ann.html)}</div></div>\`:nothing}
     </div>\`;
@@ -638,8 +638,8 @@ class WcCodeGroup extends _CbBase {
       ?html\`<div class="dd-wrap"><select class="dd" aria-label="Choose language" @change=\${(e)=>this._select(Number(e.target.value),items)}>\${items.map((it,i)=>html\`<option value=\${i} ?selected=\${i===act}>\${it.label}</option>\`)}</select></div>\`
       :html\`<div class="tabs" role="tablist">\${items.map((it,i)=>html\`<button class="tab" type="button" role="tab" id=\${this._uid+'-t'+i} aria-selected=\${i===act?'true':'false'} aria-controls=\${this._uid+'-p'+i} tabindex=\${i===act?0:-1} @click=\${()=>this._select(i,items)} @keydown=\${(e)=>this._onKey(e,i,items)}>\${it.icon?html\`<span class="ico"><wc-icon name=\${it.icon}></wc-icon></span>\`:nothing}\${it.label}</button>\`)}</div>\`;
     return html\`<div class=\${this._wrapClass('')}>
-      <div class="tabbar">\${head}\${this._actions(nocopy,()=>cur.code)}</div>
-      \${items.map((it,i)=>html\`<div class="panel" id=\${this._uid+'-p'+i} role=\${dropdown?'group':'tabpanel'} aria-labelledby=\${dropdown?'':this._uid+'-t'+i} ?hidden=\${i!==act}>\${this._panel(it,'p'+i)}</div>\`)}
+      <div class="tabbar" part="tab-bar">\${head}\${this._actions(nocopy,()=>cur.code)}</div>
+      \${items.map((it,i)=>html\`<div class="panel" part="tab-content" id=\${this._uid+'-p'+i} role=\${dropdown?'group':'tabpanel'} aria-labelledby=\${dropdown?'':this._uid+'-t'+i} ?hidden=\${i!==act}>\${this._panel(it,'p'+i)}</div>\`)}
     </div>\`;
   }
 }

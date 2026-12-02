@@ -13,6 +13,7 @@ function printDetail(c) {
   console.log(`  ${pc.bold('Content:')} ${c.content}${c.contentDescription ? pc.dim(` — ${c.contentDescription}`) : ''}`);
   if (c.parents?.length) console.log(`  ${pc.bold('Parents:')} ${c.parents.join(', ')}`);
   if (c.children?.length) console.log(`  ${pc.bold('Children:')} ${c.children.join(', ')}`);
+  if (c.parts?.length) console.log(`  ${pc.bold('CSS parts:')} ${c.parts.map((p) => p.name).join(', ')}`);
   console.log('');
   if (c.attributes.length) {
     console.log(`  ${pc.bold('Attributes')}`);

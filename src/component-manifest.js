@@ -12,6 +12,7 @@
  *     attributes: [{ name, type, description, required?, default?, values? }],
  *     content: 'markdown' | 'text' | 'code' | 'json' | 'mermaid' | 'asciidoc' | 'children' | 'none',
  *     contentDescription: string,
+ *     parts?: [{ name, description }]  (Shadow DOM ::part() names; style from custom CSS as `wc-card::part(title)`)
  *     parents?: [tag], children?: [tag], selfClosing?: boolean,
  *     selfClosingWith?: attribute that makes the `<tag ... />` form valid (wc-var value), example: string }
  */
@@ -56,10 +57,26 @@ function attr(name, type, description, opts = {}) {
   return { name, type, description, ...opts };
 }
 
+// Shadow DOM parts exposed through `::part()`. Names follow Mintlify's data-component-part values.
+const part = (name, description) => ({ name, description });
+const ACCORDION_PARTS = [part('summary', 'Clickable header row (icon, title, description, chevron).'), part('content', 'Collapsible body.')];
+const PARTS = {
+  'wc-card': [part('image', 'Cover image (img attribute).'), part('icon', 'Icon wrapper.'), part('title', 'Title text.'), part('content', 'Body content.'), part('cta', 'Call-to-action label (cta attribute).')],
+  'wc-code-block': [part('root', 'Outer wrapper of the whole block.'), part('header', 'Header bar with filename and language (only when present).'), part('copy-button', 'Copy button.')],
+  'wc-code-group': [part('root', 'Outer wrapper.'), part('tab-bar', 'Bar holding the tabs (or language dropdown) and actions.'), part('tab-content', 'Each code panel.'), part('copy-button', 'Copy button.')],
+  'wc-callout': [part('root', 'Outer box.'), part('icon', 'Icon wrapper (absent when icon="none").'), part('content', 'Title and body.')],
+  'wc-alert': [part('root', 'Outer box.'), part('icon', 'Icon wrapper (absent when icon="none").'), part('content', 'Title and body.')],
+  'wc-tabs': [part('tab-bar', 'Bar holding the tab buttons.'), part('tab', 'Each tab button.'), part('panel', 'Active tab panel.')],
+  'wc-accordion': ACCORDION_PARTS,
+  'wc-expandable': ACCORDION_PARTS,
+  'wc-step': [part('number', 'Step number or icon circle.'), part('title', 'Step title.'), part('content', 'Step body.')],
+  'wc-prompt': [part('body', 'Prompt text area (also "description" when a description is set).'), part('description', 'Same element as body, present only when a description attribute is set.'), part('actions', 'Wrapper for action links and the copy button.'), part('copy-button', 'Copy button.')],
+};
+
 function def(tag, category, description, attributes, content, contentDescription, example, extra = {}) {
   const attrs = [...attributes];
   if (THEMED.has(tag) && !attrs.some((x) => x.name === 'theme')) attrs.push({ ...THEME_ATTR });
-  return { tag, category, description, attributes: attrs, content, contentDescription, ...extra, example };
+  return { tag, category, description, attributes: attrs, content, contentDescription, ...(PARTS[tag] ? { parts: PARTS[tag] } : {}), ...extra, example };
 }
 
 const MANIFEST = [

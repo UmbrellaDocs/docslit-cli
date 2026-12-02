@@ -367,7 +367,11 @@ export async function build({
       await ensureDir(path.dirname(path.join(outDir, _assetDest(config.css))));
       const cssDest = path.join(outDir, _assetDest(config.css));
       if (config.cssHooks === false) await copyFileIfChanged(cssFile, cssDest, buildOptions.incremental);
-      else await writeFileIfChanged(cssDest, translateCssHooks(await fs.readFile(cssFile, 'utf8')), buildOptions.incremental);
+      else {
+        const hookWarnings = [];
+        await writeFileIfChanged(cssDest, translateCssHooks(await fs.readFile(cssFile, 'utf8'), undefined, hookWarnings), buildOptions.incremental);
+        for (const w of new Set(hookWarnings)) console.log(`  ${pc.yellow('⚠')} ${config.css}: ${w}`);
+      }
       outputTracker.protect(cssDest);
       console.log(`  ${pc.green('✓')} Copied custom CSS ${config.css}`);
     }

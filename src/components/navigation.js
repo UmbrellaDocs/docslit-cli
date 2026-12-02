@@ -38,7 +38,7 @@ class WcStep extends LitElement {
     const hasTitleSlot=_hasSlot(this,'title');
     const anchor=this.getAttribute('data-anchor')||this.id;
     const lvl=this.getAttribute('data-title-level');
-    return html\`<div class="row"><div class="rail"><div class="num" aria-hidden="true">\${this.icon?html\`<slot name="icon">\${num||''}</slot>\`:(num||'')}</div><div class="line" aria-hidden="true"></div></div><div class="content">\${(this.title||hasTitleSlot)?html\`<div class="titlebar">\${hasTitleSlot?html\`<slot name="title"></slot>\`:html\`<span class="title">\${unsafeHTML(_titleMd(this.title))}</span>\`}\${(anchor&&!this.noAnchor&&!lvl)?html\`<a class="anchor" href="#\${anchor}" aria-label="Link to this step">#</a>\`:nothing}</div>\`:nothing}<div class="body"><slot></slot></div></div></div>\`;
+    return html\`<div class="row"><div class="rail"><div class="num" part="number" aria-hidden="true">\${this.icon?html\`<slot name="icon">\${num||''}</slot>\`:(num||'')}</div><div class="line" aria-hidden="true"></div></div><div class="content">\${(this.title||hasTitleSlot)?html\`<div class="titlebar">\${hasTitleSlot?html\`<slot name="title"></slot>\`:html\`<span class="title" part="title">\${unsafeHTML(_titleMd(this.title))}</span>\`}\${(anchor&&!this.noAnchor&&!lvl)?html\`<a class="anchor" href="#\${anchor}" aria-label="Link to this step">#</a>\`:nothing}</div>\`:nothing}<div class="body" part="content"><slot></slot></div></div></div>\`;
   }
 }
 customElements.define('wc-step',_lazy(WcStep));
@@ -119,7 +119,7 @@ class WcTabs extends LitElement {
   render(){
     const tabs=this._tabs();
     tabs.forEach((t,i)=>{t.toggleAttribute('active',i===this._active);});
-    return html\`<div class="tabbar" role="tablist">\${tabs.map((t,i)=>{const label=t.getAttribute('label')||'Tab '+(i+1);const active=i===this._active;const ico=_iconMarkup(t);return html\`<button role="tab" id="\${this._uid}-t\${i}" aria-controls="\${this._uid}-p" aria-selected=\${active} tabindex=\${active?0:-1} class="\${active?'active':''}" @click=\${()=>_tabSelect(this,i,()=>this._labels())} @keydown=\${(e)=>this._onKey(e,i,tabs.length)}>\${ico?html\`<span class="ico" aria-hidden="true">\${unsafeHTML(ico)}</span>\`:nothing}<span>\${unsafeHTML(_titleMd(label))}</span></button>\`;})}</div><div class="panel" role="tabpanel" id="\${this._uid}-p" aria-labelledby="\${this._uid}-t\${this._active}"><slot></slot></div>\`;
+    return html\`<div class="tabbar" part="tab-bar" role="tablist">\${tabs.map((t,i)=>{const label=t.getAttribute('label')||'Tab '+(i+1);const active=i===this._active;const ico=_iconMarkup(t);return html\`<button role="tab" id="\${this._uid}-t\${i}" aria-controls="\${this._uid}-p" aria-selected=\${active} tabindex=\${active?0:-1} part="tab" class="\${active?'active':''}" @click=\${()=>_tabSelect(this,i,()=>this._labels())} @keydown=\${(e)=>this._onKey(e,i,tabs.length)}>\${ico?html\`<span class="ico" aria-hidden="true">\${unsafeHTML(ico)}</span>\`:nothing}<span>\${unsafeHTML(_titleMd(label))}</span></button>\`;})}</div><div class="panel" part="panel" role="tabpanel" id="\${this._uid}-p" aria-labelledby="\${this._uid}-t\${this._active}"><slot></slot></div>\`;
   }
 }
 customElements.define('wc-tabs',_lazy(WcTabs));

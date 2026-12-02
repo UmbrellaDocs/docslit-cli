@@ -27,7 +27,7 @@ class WcCallout extends LitElement {
   willUpdate(){if(this.color&&/^#?[0-9a-f]{3,8}$/i.test(this.color.trim()))this.style.setProperty('--c',this.color.trim().replace(/^([0-9a-f])/i,'#$1'));else if(this.color&&/^[a-z]+\\(|^[a-z]+$/i.test(this.color))this.style.setProperty('--c',this.color);}
   render(){
     const label=this.title||undefined;
-    return html\`<div class="wrap" role="note" aria-label=\${label||nothing}>\${/^(none|false|off)$/i.test(this.icon||'')?nothing:html\`<span class="ico" aria-hidden="true"><slot name="icon"></slot></span>\`}<div class="body">\${this.title?html\`<div class="title">\${unsafeHTML(_titleMd(this.title))}</div>\`:nothing}<slot></slot></div></div>\`;
+    return html\`<div class="wrap" part="root" role="note" aria-label=\${label||nothing}>\${/^(none|false|off)$/i.test(this.icon||'')?nothing:html\`<span class="ico" part="icon" aria-hidden="true"><slot name="icon"></slot></span>\`}<div class="body" part="content">\${this.title?html\`<div class="title">\${unsafeHTML(_titleMd(this.title))}</div>\`:nothing}<slot></slot></div></div>\`;
   }
 }
 customElements.define('wc-callout',_lazy(WcCallout));

@@ -369,7 +369,7 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
 
   const announcementChrome = await buildAnnouncementChrome({ config, versionConfig, currentVersion });
   const resolvedTheme = siteTheme ?? resolveSiteThemeSync(config);
-  const htmlTag = buildHtmlTag(resolvedTheme, currentLocale);
+  const htmlTag = buildHtmlTag(resolvedTheme, currentLocale, '/' + id);
   const agentDirective = buildAgentDirectiveHtml(config, currentVersion, llmsEnabled);
   const siteUrl = (config.url || '').replace(/\/$/, '');
   const header = pageHeaderHtml(config, id, meta);
@@ -2007,6 +2007,7 @@ function buildDevLoader() {
   return `
 async function loadPage(id, el) {
   window.__DOCSLIT_CURRENT_PAGE__ = id;
+  document.documentElement.setAttribute('data-current-path', '/' + id);
   activateSidebar(id);
   window.scrollTo(0, 0);
   const target = _docsBase() + id;
@@ -2101,6 +2102,7 @@ async function _fetchPageHtml(id) {
 
 async function loadPage(id, el) {
   window.__DOCSLIT_CURRENT_PAGE__ = id;
+  document.documentElement.setAttribute('data-current-path', '/' + id);
   activateSidebar(id);
   window.scrollTo(0, 0);
   const target = _docsBase() + id;
@@ -2207,6 +2209,7 @@ function _loadPageData(id) {
 
 async function loadPage(id, el) {
   window.__DOCSLIT_CURRENT_PAGE__ = id;
+  document.documentElement.setAttribute('data-current-path', '/' + id);
   activateSidebar(id);
   window.scrollTo(0, 0);
   _safePushState({page: id}, '', _isFile ? '' : _docsBase() + id);

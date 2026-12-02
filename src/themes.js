@@ -817,7 +817,14 @@ export function buildBaseTokens() {
   return `${buildBaseTokensCss()}:root { color-scheme: dark; }\nhtml.light { color-scheme: light; }\n`;
 }
 
-export function buildHtmlTag(resolved, lang = 'en') {
+export function buildHtmlTag(resolved, lang = 'en', currentPath = '') {
+  const tag = buildHtmlTagBase(resolved, lang);
+  if (!currentPath) return tag;
+  const esc = String(currentPath).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return tag.replace(/>$/, ` data-current-path="${esc}">`);
+}
+
+function buildHtmlTagBase(resolved, lang = 'en') {
   const safeLang = lang || 'en';
   const isDefaultTheme = !resolved.themeName || resolved.themeName === DEFAULT_THEME;
   const extra = [];

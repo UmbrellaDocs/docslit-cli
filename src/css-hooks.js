@@ -29,8 +29,49 @@ export const CSS_HOOKS = {
     toc: '.docs-toc',
     'sidebar-group-header': '.sidebar-group-title',
     'sidebar-title': '.sidebar-item-label',
+    // Component hooks target the host element (shadow internals need ::part()).
+    // No DocsLit light-DOM class uses these names, so none are skipped.
+    card: 'wc-card',
+    callout: 'wc-callout, wc-alert',
+    'code-block': 'wc-code-block',
+    'code-group': 'wc-code-group',
+    frame: 'wc-frame',
+    tabs: 'wc-tabs',
+    steps: 'wc-steps',
+    step: 'wc-step',
+    accordion: 'wc-accordion',
+    'accordion-group': 'wc-accordion-group',
+    expandable: 'wc-expandable',
+    tooltip: 'wc-tooltip',
+    update: 'wc-update',
+    tile: 'wc-tile',
+    badge: 'wc-badge',
+    field: 'wc-field',
   },
 };
+
+/**
+ * Mintlify `[data-component-part="..."]` values -> [host tag, ::part() name].
+ * Parts live in shadow trees, so these only work when the attribute selector is the final compound.
+ */
+export const PART_HOOKS = {
+  'card-icon': ['wc-card', 'icon'],
+  'card-title': ['wc-card', 'title'],
+  'card-content': ['wc-card', 'content'],
+  'card-image': ['wc-card', 'image'],
+  'card-cta': ['wc-card', 'cta'],
+  'code-block-root': ['wc-code-block', 'root'],
+  'code-group-tab-bar': ['wc-code-group', 'tab-bar'],
+  'code-group-tab-content': ['wc-code-group', 'tab-content'],
+  prompt: ['wc-prompt', 'body'],
+  'prompt-description': ['wc-prompt', 'description'],
+  'prompt-actions-wrapper': ['wc-prompt', 'actions'],
+  'prompt-action-copy-button': ['wc-prompt', 'copy-button'],
+};
+
+// Pseudo-classes that may follow ::part().
+const PART_SUFFIX = /^(?::(?:hover|focus|focus-visible|focus-within|active))*\s*$/;
+const PART_ATTR = /\[\s*data-component-part\s*=\s*(?:"([\w-]+)"|'([\w-]+)'|([\w-]+))\s*\]/g;
 
 // Block at-rules whose body holds more style rules.
 const GROUP_AT_RULES = new Set(['media', 'supports', 'layer', 'container', 'scope', 'document', 'starting-style']);
@@ -81,6 +122,44 @@ function translateSelector(sel, map) {
   return out;
 }
 
+/** Split a selector list on top-level commas (not inside (), [], strings or escapes). */
+function splitSelectorList(sel) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i];
+    if (c === '\\') i++;
+    else if (c === '"' || c === "'") i = skipString(sel, i) - 1;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ',' && depth === 0) { parts.push(sel.slice(start, i)); start = i + 1; }
+  }
+  parts.push(sel.slice(start));
+  return parts;
+}
+
+/** Rewrite `[data-component-part]` in the final compound of each selector; warn on other positions. */
+function translateParts(sel, map, warnings) {
+  if (!sel.includes('data-component-part')) return sel;
+  return splitSelectorList(sel).map((one) => {
+    const matches = [...one.matchAll(PART_ATTR)].filter((m) => Object.hasOwn(PART_HOOKS, m[1] || m[2] || m[3]));
+    if (!matches.length) return one;
+    const last = matches[matches.length - 1];
+    const warn = (m) => warnings?.push(`[data-component-part="${m[1] || m[2] || m[3]}"] only works as the last compound of a selector (optionally followed by :hover, :focus or :active); left unchanged in "${one.trim()}"`);
+    for (const m of matches) if (m !== last) warn(m);
+    const before = one.slice(0, last.index);
+    const after = one.slice(last.index + last[0].length);
+    const atCompoundStart = before === '' || /[\s>+~]$/.test(before);
+    if (!atCompoundStart || !PART_SUFFIX.test(after)) { warn(last); return one; }
+    const [host, part] = PART_HOOKS[last[1] || last[2] || last[3]];
+    let head = before;
+    const prev = /(^|[\s>+~])\.([\w-]+)\s+$/.exec(before);
+    if (prev && map.classes[prev[2]] === host) head = before.slice(0, prev.index + prev[1].length);
+    return `${head}${host}::part(${part})${after}`;
+  }).join(',');
+}
+
 /** Index of the first character of `s` that is neither whitespace nor part of a comment. */
 function firstSignificant(s) {
   let i = 0;
@@ -95,8 +174,9 @@ function firstSignificant(s) {
 /**
  * Translate Mintlify id/class hooks in style-rule selectors. Only selector preludes change:
  * declarations, at-rule preludes, comments and strings are copied verbatim.
+ * Pass an array as `warnings` to collect unsupported `[data-component-part]` positions.
  */
-export function translateCssHooks(css, map = CSS_HOOKS) {
+export function translateCssHooks(css, map = CSS_HOOKS, warnings = null) {
   if (typeof css !== 'string' || !css) return css;
   const edits = [];
   const stack = []; // 'group' | 'rule' | 'opaque'
@@ -126,7 +206,7 @@ export function translateCssHooks(css, map = CSS_HOOKS) {
       } else if (parent === 'opaque') {
         stack.push('opaque');
       } else {
-        const next = translateSelector(raw, map);
+        const next = translateSelector(translateParts(raw, map, warnings), map);
         if (next !== raw) edits.push([preludeStart, i, next]);
         stack.push('rule');
       }

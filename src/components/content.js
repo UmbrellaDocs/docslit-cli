@@ -53,8 +53,8 @@ class WcCard extends LitElement {
     const row=this.horizontal||this.iconPosition==='left';
     const pos=this.img?('img-'+(this.imgPosition||'top')):'';
     const cls='card '+pos+(this.type?' typed':'');
-    const inner=html\`<div class="inner \${row?'row':''}">\${hasIcon?html\`<div class="ico" aria-hidden="true"><slot name="icon">\${legacy}</slot></div>\`:nothing}<div class="text">\${this.title?html\`<div class="title">\${unsafeHTML(_titleMd(this.title))}</div>\`:nothing}<div class="body"><slot></slot></div>\${this.cta?html\`<span class="cta">\${this.cta} <span aria-hidden="true">→</span></span>\`:nothing}</div></div>\`;
-    const pic=this.img?html\`<img class="pic" src=\${this.img} alt="" loading="lazy" decoding="async">\`:nothing;
+    const inner=html\`<div class="inner \${row?'row':''}">\${hasIcon?html\`<div class="ico" part="icon" aria-hidden="true"><slot name="icon">\${legacy}</slot></div>\`:nothing}<div class="text">\${this.title?html\`<div class="title" part="title">\${unsafeHTML(_titleMd(this.title))}</div>\`:nothing}<div class="body" part="content"><slot></slot></div>\${this.cta?html\`<span class="cta" part="cta">\${this.cta} <span aria-hidden="true">→</span></span>\`:nothing}</div></div>\`;
+    const pic=this.img?html\`<img class="pic" part="image" src=\${this.img} alt="" loading="lazy" decoding="async">\`:nothing;
     const arrow=showArrow?html\`<span class="arrow" aria-hidden="true">↗</span>\`:nothing;
     return this.href?html\`<a class="\${cls}" href="\${this.href}" target=\${ext?'_blank':nothing} rel=\${ext?'noopener':nothing}>\${pic}\${inner}\${arrow}</a>\`:html\`<div class="\${cls}">\${pic}\${inner}</div>\`;
   }
@@ -196,7 +196,7 @@ class WcPrompt extends LitElement {
   render(){
     const hasDesc=!!this.description;
     const showBody=!this.hidePrompt;
-    return html\`<div class="wrap \${showBody?'':'nobody'}"><div class="header"><span class="label"><span class="ico" aria-hidden="true">\${this.icon?html\`<slot name="icon"></slot>\`:'✦'}</span>\${this.title||'AI Prompt'}</span><span class="acts">\${this._acts().map(a=>html\`<a class="btn" href=\${a.url} target=\${a.app?nothing:'_blank'} rel=\${a.app?nothing:'noopener noreferrer'}>\${a.label}</a>\`)}<button type="button" class="btn \${this._copied?'copied':''}" @click=\${this._copy.bind(this)} aria-label="Copy prompt to clipboard">\${this._copied?'✓ Copied':'Copy'}</button></span></div>\${showBody?html\`<div class="body \${this.singleLine?'single':''}">\${hasDesc?unsafeHTML(_inlineMd(this.description)):html\`<slot></slot>\`}</div>\`:nothing}\${(hasDesc||!showBody)?html\`<div class="src"><slot></slot></div>\`:nothing}</div><span aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">\${this._copied?'Copied to clipboard':''}</span>\`;
+    return html\`<div class="wrap \${showBody?'':'nobody'}"><div class="header"><span class="label"><span class="ico" aria-hidden="true">\${this.icon?html\`<slot name="icon"></slot>\`:'✦'}</span>\${this.title||'AI Prompt'}</span><span class="acts" part="actions">\${this._acts().map(a=>html\`<a class="btn" href=\${a.url} target=\${a.app?nothing:'_blank'} rel=\${a.app?nothing:'noopener noreferrer'}>\${a.label}</a>\`)}<button type="button" part="copy-button" class="btn \${this._copied?'copied':''}" @click=\${this._copy.bind(this)} aria-label="Copy prompt to clipboard">\${this._copied?'✓ Copied':'Copy'}</button></span></div>\${showBody?html\`<div part="body\${hasDesc?' description':''}" class="body \${this.singleLine?'single':''}">\${hasDesc?unsafeHTML(_inlineMd(this.description)):html\`<slot></slot>\`}</div>\`:nothing}\${(hasDesc||!showBody)?html\`<div class="src"><slot></slot></div>\`:nothing}</div><span aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">\${this._copied?'Copied to clipboard':''}</span>\`;
   }
 }
 customElements.define('wc-prompt',_lazy(WcPrompt));
