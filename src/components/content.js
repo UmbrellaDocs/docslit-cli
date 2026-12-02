@@ -182,7 +182,7 @@ class WcPrompt extends LitElement {
     let list=[];
     if(raw[0]==='['){try{list=JSON.parse(raw);}catch(e){list=[];}}else list=raw.split(',').map(s=>s.trim()).filter(Boolean);
     const p=encodeURIComponent(this._text());
-    const known={cursor:{label:'Open in Cursor',url:'https://cursor.com/link/prompt?text='+p},claude:{label:'Open in Claude',url:'https://claude.ai/new?q='+p},chatgpt:{label:'Open in ChatGPT',url:'https://chatgpt.com/?q='+p}};
+    const known={cursor:{label:'Open in Cursor',url:'https://cursor.com/link/prompt?text='+p},claude:{label:'Open in Claude',url:'https://claude.ai/new?q='+p},chatgpt:{label:'Open in ChatGPT',url:'https://chatgpt.com/?q='+p},'claude-code':{label:'Open in Claude Code',url:'claude://code/new?q='+p,app:true},codex:{label:'Open in Codex',url:'codex://threads/new?prompt='+p,app:true}};
     const out=[];
     for(const a of list){
       if(typeof a==='string'){if(known[a])out.push(known[a]);}
@@ -196,7 +196,7 @@ class WcPrompt extends LitElement {
   render(){
     const hasDesc=!!this.description;
     const showBody=!this.hidePrompt;
-    return html\`<div class="wrap \${showBody?'':'nobody'}"><div class="header"><span class="label"><span class="ico" aria-hidden="true">\${this.icon?html\`<slot name="icon"></slot>\`:'✦'}</span>\${this.title||'AI Prompt'}</span><span class="acts">\${this._acts().map(a=>html\`<a class="btn" href=\${a.url} target="_blank" rel="noopener noreferrer">\${a.label}</a>\`)}<button type="button" class="btn \${this._copied?'copied':''}" @click=\${this._copy.bind(this)} aria-label="Copy prompt to clipboard">\${this._copied?'✓ Copied':'Copy'}</button></span></div>\${showBody?html\`<div class="body \${this.singleLine?'single':''}">\${hasDesc?unsafeHTML(_inlineMd(this.description)):html\`<slot></slot>\`}</div>\`:nothing}\${(hasDesc||!showBody)?html\`<div class="src"><slot></slot></div>\`:nothing}</div><span aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">\${this._copied?'Copied to clipboard':''}</span>\`;
+    return html\`<div class="wrap \${showBody?'':'nobody'}"><div class="header"><span class="label"><span class="ico" aria-hidden="true">\${this.icon?html\`<slot name="icon"></slot>\`:'✦'}</span>\${this.title||'AI Prompt'}</span><span class="acts">\${this._acts().map(a=>html\`<a class="btn" href=\${a.url} target=\${a.app?nothing:'_blank'} rel=\${a.app?nothing:'noopener noreferrer'}>\${a.label}</a>\`)}<button type="button" class="btn \${this._copied?'copied':''}" @click=\${this._copy.bind(this)} aria-label="Copy prompt to clipboard">\${this._copied?'✓ Copied':'Copy'}</button></span></div>\${showBody?html\`<div class="body \${this.singleLine?'single':''}">\${hasDesc?unsafeHTML(_inlineMd(this.description)):html\`<slot></slot>\`}</div>\`:nothing}\${(hasDesc||!showBody)?html\`<div class="src"><slot></slot></div>\`:nothing}</div><span aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">\${this._copied?'Copied to clipboard':''}</span>\`;
   }
 }
 customElements.define('wc-prompt',_lazy(WcPrompt));

@@ -283,9 +283,23 @@
           "type": "boolean",
           "description": "Add title, description, url, updated (from git) and tokens to the frontmatter of each generated .md copy (off by default)."
         },
+        "webmcp": {
+          "type": "boolean",
+          "default": false,
+          "description": "Experimental: register documentation tools with the browser's WebMCP API (document.modelContext) so in-browser AI agents can search and read the docs. Chrome and Edge only, behind a flag or origin trial."
+        },
         "skills": {
           "type": "boolean",
           "description": "Publish the project's skills/<name>/SKILL.md files and a generated skill.md for agents (.well-known/agent-skills). On by default; set to false to disable."
+        },
+        "llms": {
+          "type": "object",
+          "description": "Size limits for llms.txt and llms-full.txt on large sites.",
+          "properties": {
+            "fullMaxChars": { "type": "integer", "minimum": 0, "default": 4000000, "description": "Maximum characters in llms-full.txt. Pages are added in order and the file stops at a page boundary with a truncation note when the next page would exceed it. 0 means no limit." },
+            "indexMaxChars": { "type": "integer", "minimum": 0, "default": 100000, "description": "Maximum characters in llms.txt. Past it, llms.txt becomes a list of sub-indexes (llms/<section>.txt) with one per section, split further into parts when a section is still too large. 0 means never split." }
+          },
+          "additionalProperties": false
         },
         "contentSignals": {
           "type": "object",
@@ -1003,7 +1017,7 @@
       "additionalProperties": false
     },
     "contextual": {
-      "description": "Page action menu (\"Copy page\" dropdown). Array of built-ins (copy, view-markdown, chatgpt, claude, perplexity, mcp) and custom {title, href, description?, icon?} (href placeholders {url} {markdown_url} {title} {path}); the first is the primary button. false disables. Also accepted as {options:[...]}.",
+      "description": "Page action menu (\"Copy page\" dropdown). Array of built-ins (copy, view-markdown, chatgpt, claude, perplexity, mcp; opt-in: claude-code, codex, cursor-mcp, vscode-mcp) and custom {title, href, description?, icon?} (href placeholders {url} {markdown_url} {title} {path}); the first is the primary button. false disables. Also accepted as {options:[...]}.",
       "oneOf": [
         {
           "const": false
@@ -1019,7 +1033,11 @@
                   "chatgpt",
                   "claude",
                   "perplexity",
-                  "mcp"
+                  "mcp",
+                  "claude-code",
+                  "codex",
+                  "cursor-mcp",
+                  "vscode-mcp"
                 ]
               },
               {

@@ -9,14 +9,16 @@ import {
   renderAnchors, withApiTab, docsPageAttrs, bodyClassesFor, pageClientInfo, pageHeaderHtml, esc as navEsc,
 } from './nav-chrome.js';
 import { hasTabs, tabIdForPage, tabLabel, resolvePageOptions, buildLayoutCss, contextualFor, normalizeContextual, pageNavMeta, isNoindexMeta, normalizeLogo } from './navigation.js';
+import { WEBMCP_RUNTIME } from './webmcp.js';
 import { contextualItems, contextualItemsHtml, contextualMenuHtml, CONTEXTUAL_RUNTIME } from './contextual.js';
 import { renderIcon } from './nav-icons.js';
+import { siteSkillName } from './site-skills.js';
 import { renderMarkdown } from './unified.js';
 import { extractUpdates } from './changelog.js';
 import { htmlUsesMath } from './math.js';
 import { buildThemePickerHtml } from './theme-picker.js';
 import { resolveSiteThemeSync, buildThemeCss, buildHtmlTag, buildBaseTokens, themeSignatures, themeGoogleFontsHref, themeFontFaces, themeColors } from './themes.js';
-import { buildAgentDirectiveHtml } from './agent-docs.js';
+import { buildAgentDirectiveHtml, getAgentBaseUrl } from './agent-docs.js';
 import {
   normalizeBasePath,
   withBasePath,
@@ -123,8 +125,9 @@ export async function renderShell({ config: baseConfig, siteTheme = null, mode =
   const playgroundScript = config.playground?.proxyUrl
     ? `<script>window.__DOCSLIT_PLAYGROUND_PROXY__=${JSON.stringify(config.playground.proxyUrl)};</script>`
     : '';
+  const webmcpScript = config.agents?.webmcp === true ? '<script>window.__DOCSLIT_WEBMCP__=true;</script>' : '';
   const siteUrlScript = config.url
-    ? `<script>window.__DOCSLIT_SITE_URL__=${JSON.stringify(config.url.replace(/\/$/, ''))};</script>`
+    ? `<script>window.__DOCSLIT_SITE_URL__=${JSON.stringify(config.url.replace(/\/$/, ''))};window.__DOCSLIT_MCP_NAME__=${JSON.stringify(siteSkillName(config))};</script>`
     : '';
   const feedbackScript = buildFeedbackScript(config);
   const contextualScript = buildContextualScript(config);
@@ -176,6 +179,7 @@ ${editUrlScript}
 ${basePathScript}
 ${playgroundScript}
 ${siteUrlScript}
+${webmcpScript}
 ${feedbackScript}
 ${contextualScript}
 ${announcementChrome.hashScript}
@@ -237,6 +241,7 @@ ${editUrlScript}
 ${basePathScript}
 ${playgroundScript}
 ${siteUrlScript}
+${webmcpScript}
 ${feedbackScript}
 ${contextualScript}
 ${announcementChrome.hashScript}
@@ -280,8 +285,9 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   const playgroundScript = config.playground?.proxyUrl
     ? `<script>window.__DOCSLIT_PLAYGROUND_PROXY__=${JSON.stringify(config.playground.proxyUrl)};</script>`
     : '';
+  const webmcpScript = config.agents?.webmcp === true ? '<script>window.__DOCSLIT_WEBMCP__=true;</script>' : '';
   const siteUrlScript = config.url
-    ? `<script>window.__DOCSLIT_SITE_URL__=${JSON.stringify(config.url.replace(/\/$/, ''))};</script>`
+    ? `<script>window.__DOCSLIT_SITE_URL__=${JSON.stringify(config.url.replace(/\/$/, ''))};window.__DOCSLIT_MCP_NAME__=${JSON.stringify(siteSkillName(config))};</script>`
     : '';
   const feedbackScript = buildFeedbackScript(config);
   const contextualScript = buildContextualScript(config);
@@ -410,6 +416,7 @@ ${editUrlScript}
 ${basePathScript}
 ${playgroundScript}
 ${siteUrlScript}
+${webmcpScript}
 ${feedbackScript}
 ${contextualScript}
 ${announcementChrome.hashScript}
@@ -1055,6 +1062,7 @@ ${buildA11y()}
 ${buildAnnouncementRuntime()}
 ${buildReaderRuntime(mode, offline)}
 ${CONTEXTUAL_RUNTIME}
+${WEBMCP_RUNTIME}
 ${NAV_RUNTIME_JS}
 ${loaderScript}
 ${buildSearchScript(mode, offline)}
@@ -1709,6 +1717,10 @@ function _pdfDownloadButton(id) {
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Download PDF <span class="pdf-menu-chevron" aria-hidden="true">▾</span></button>' +
     '<div class="pdf-menu-dropdown" role="menu" hidden>' + items + '</div></div>';
 }
+function _mcpUrl() {
+  var siteUrl = window.__DOCSLIT_SITE_URL__ || '';
+  return siteUrl ? siteUrl + String(window.__DOCSLIT_BASE_PATH__ || '').replace(/\\/+$/, '') : '';
+}
 function _contextualItems(title) {
   var pg = _docsPageEl();
   if (pg && pg.getAttribute('data-hide-actions') === 'true') return [];
@@ -1717,7 +1729,7 @@ function _contextualItems(title) {
   var pageUrl = siteUrl && id ? siteUrl + _docsBase() + id : '';
   var opts = window.__DOCSLIT_CONTEXTUAL__ || ['copy', 'chatgpt', 'claude', 'mcp'];
   var h1 = document.querySelector('#docs-content h1');
-  return dlContextualItems(opts, { siteUrl: siteUrl, pageUrl: pageUrl, markdownUrl: pageUrl ? pageUrl + '.md' : '', title: title || (h1 ? h1.textContent.trim() : id), path: '/' + id });
+  return dlContextualItems(opts, { siteUrl: siteUrl, mcpUrl: _mcpUrl(), mcpName: window.__DOCSLIT_MCP_NAME__ || '', pageUrl: pageUrl, markdownUrl: pageUrl ? pageUrl + '.md' : '', title: title || (h1 ? h1.textContent.trim() : id), path: '/' + id });
 }
 function _copyPageDropdownItems() {
   return dlContextualItemsHtml(_contextualItems());
@@ -1804,7 +1816,7 @@ function closeCopyMenu() {
 }
 async function copyMcpCommand() {
   try {
-    var siteUrl = window.__DOCSLIT_SITE_URL__ || '';
+    var siteUrl = _mcpUrl();
     if (!siteUrl) return;
     var cmd = 'npx docslit mcp ' + siteUrl;
     await navigator.clipboard.writeText(cmd);
@@ -1856,7 +1868,7 @@ function pdfButtons(id, pdfManifest, assetPrefix = '') {
 function mdButtons(config, meta, id, pdfManifest = null, assetPrefix = '', siteUrl = '', hrefPrefix = '') {
   const pageUrl = siteUrl && id ? `${siteUrl}${hrefPrefix}/${id}` : '';
   const items = contextualItems(contextualFor(config, meta), {
-    siteUrl, pageUrl, markdownUrl: pageUrl ? `${pageUrl}.md` : '', title: meta.title || toLabel(id), path: `/${id}`,
+    siteUrl, mcpUrl: siteUrl ? getAgentBaseUrl(config) : '', mcpName: siteSkillName(config), pageUrl, markdownUrl: pageUrl ? `${pageUrl}.md` : '', title: meta.title || toLabel(id), path: `/${id}`,
     iconHtml: (n) => renderIcon(n, { size: 16, className: 'nav-icon' }),
   });
   const menu = items.length ? `<span class="meta-sep">|</span>${contextualMenuHtml(items)}` : '';
@@ -2515,13 +2527,10 @@ function _highlight(text, query) {
   return safe.replace(new RegExp('(' + q + ')', 'gi'), '<mark class="hl">$1</mark>');
 }
 
-function handleSearchInput(value) {
-  var container = document.getElementById('search-results');
-  var q = value.trim();
-  if (!q) { _renderDefaultResults(); return; }
+function _searchDocs(q, limit) {
   var results = [];
   if (_searchFlex) {
-    var raw = _searchFlex.search(q, { limit: 20, enrich: true });
+    var raw = _searchFlex.search(q, { limit: limit, enrich: true });
     var seen = {};
     for (var field of raw) {
       for (var entry of (field.result || [])) {
@@ -2538,12 +2547,21 @@ function handleSearchInput(value) {
           (doc.desc && doc.desc.toLowerCase().includes(ql)) ||
           (doc.body && doc.body.toLowerCase().includes(ql))) {
         results.push(doc);
-        if (results.length >= 20) break;
+        if (results.length >= limit) break;
       }
     }
   } else {
-    _renderSearchLoading(); return;
+    return null;
   }
+  return results;
+}
+
+function handleSearchInput(value) {
+  var container = document.getElementById('search-results');
+  var q = value.trim();
+  if (!q) { _renderDefaultResults(); return; }
+  var results = _searchDocs(q, 20);
+  if (!results) { _renderSearchLoading(); return; }
 
   if (!results.length) {
     container.innerHTML = '<div class="search-empty">No results for "<strong>' + _esc(q) + '</strong>"</div>';

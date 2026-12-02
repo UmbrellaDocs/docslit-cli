@@ -1309,7 +1309,7 @@ Copyable AI-prompt card with a Copy button and optional open-in-assistant action
   - `title` (string, default `AI Prompt`): Header label.
   - `description` (string): Text displayed in the card (inline Markdown). When set, the element body is NOT shown but is what gets copied / sent.
   - `icon` (string): Icon before the title (see wc-icon for accepted values). Default: a sparkle.
-  - `actions` (string): Open-in buttons: comma-separated cursor, claude, chatgpt, or a JSON array that may include custom { "label", "url", "icon" } objects ({prompt} in url is replaced by the URL-encoded prompt). The Copy button is always present.
+  - `actions` (string): Open-in buttons: comma-separated cursor, claude, chatgpt, claude-code (claude://code/new), codex (codex://threads/new), or a JSON array that may include custom { "label", "url", "icon" } objects ({prompt} in url is replaced by the URL-encoded prompt). The Copy button is always present.
   - `single-line` (boolean): Truncate the preview to one line.
   - `hide-prompt` (boolean): Hide the prompt body; show only the header with its actions.
 

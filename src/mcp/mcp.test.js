@@ -266,6 +266,13 @@ describe('reader mode', () => {
     '/guides/setup.md': '# Setup\n\nInstall the widget with a token.\n\n```JS title="app.js"\nwidget.init();\n```\n\n```bash\nnpm i widget\n```\n',
     '/search-index.json': JSON.stringify([{ id: 'intro', title: 'Intro', group: 'Start', desc: 'Hello there', body: 'Welcome aboard' }, { id: 'guides/setup', title: 'Setup', group: 'Start', desc: '', body: 'Install the widget with a token' }]),
   };
+  const split = {
+    '/.well-known/agent.json': JSON.stringify({ name: 'Big', docs: {}, pages: [] }),
+    '/llms.txt': '# Big\n\n> Large site\n\n## Sections\n\n- [Guides](/llms/guides.txt): 1 page\n- [API (part 1)](/llms/api-1.txt): 1 page\n- [API (part 2)](/llms/api-2.txt): 1 page\n\n## Optional\n\n- [Site map](/sitemap.md)\n- [Dev index](/dev/llms.txt)\n',
+    '/llms/guides.txt': '# Big: Guides\n\n- [Start](/start.md): begin\n',
+    '/llms/api-1.txt': '# Big: API\n\n- [Auth](/api/auth.md)\n',
+    '/llms/api-2.txt': '# Big: API\n\n- [Users](/api/users.md): who\n',
+  };
   const versioned = {
     '/.well-known/agent.json': JSON.stringify({ name: 'V', versions: ['v1', 'v2'], default_version: 'v2' }),
     '/llms.txt': '# V\n\n- [v1](/v1/llms.txt)\n',
@@ -281,8 +288,8 @@ describe('reader mode', () => {
     srv = http.createServer((req, res) => {
       hits.push(req.url);
       const p = req.url.split('?')[0];
-      const site = p.startsWith('/site/') ? flat : p.startsWith('/ver/') ? versioned : null;
-      const key = p.replace(/^\/(site|ver)/, '');
+      const site = p.startsWith('/site/') ? flat : p.startsWith('/split/') ? split : p.startsWith('/ver/') ? versioned : null;
+      const key = p.replace(/^\/(site|ver|split)/, '');
       if (p === '/evil') { res.writeHead(302, { location: 'http://127.0.0.1:1/x' }); return res.end(); }
       if (p.startsWith('/nodocs/')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><html></html>'); }
       if (site && site[key] !== undefined) { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(site[key]); }
@@ -292,6 +299,15 @@ describe('reader mode', () => {
     url = `http://127.0.0.1:${srv.address().port}`;
   });
   afterAll(() => new Promise((r) => srv.close(r)));
+
+  it('list_pages merges the sub-indexes of a split llms.txt, grouped by section title', async () => {
+    const s = buildServer([`${url}/split/`]);
+    const lp = (await call(s, 'list_pages')).json;
+    expect(lp.pages.map((p) => [p.slug, p.group])).toEqual([['start', 'Guides'], ['api/auth', 'API'], ['api/users', 'API']]);
+    // Optional links (per-tab indexes) are not pages.
+    expect(lp.pages.some((p) => p.slug.includes('dev'))).toBe(false);
+    expect(hits).toContain('/split/llms/api-2.txt');
+  });
 
   it('overview, list_pages, get_page, search (flat site under a base path)', async () => {
     const s = buildServer([`${url}/site/`]);

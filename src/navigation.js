@@ -731,12 +731,13 @@ export function normalizeLogo(logo) {
 
 // ─── Contextual page menu ─────────────────────────────────────────────────────
 
-export const CONTEXTUAL_BUILTINS = ['copy', 'view-markdown', 'chatgpt', 'claude', 'perplexity', 'mcp'];
+export const CONTEXTUAL_BUILTINS = ['copy', 'view-markdown', 'chatgpt', 'claude', 'perplexity', 'mcp', 'claude-code', 'codex', 'cursor-mcp', 'vscode-mcp'];
 const CONTEXTUAL_ALIASES = {
   copy: 'copy', 'copy-page': 'copy',
   view: 'view-markdown', 'view-markdown': 'view-markdown', 'view-as-markdown': 'view-markdown', markdown: 'view-markdown',
   chatgpt: 'chatgpt', claude: 'claude', perplexity: 'perplexity',
   mcp: 'mcp', 'add-mcp': 'mcp',
+  'claude-code': 'claude-code', codex: 'codex', 'cursor-mcp': 'cursor-mcp', 'vscode-mcp': 'vscode-mcp',
 };
 export const DEFAULT_CONTEXTUAL = ['copy', 'chatgpt', 'claude', 'mcp'];
 

@@ -135,29 +135,37 @@ export function createReader(siteUrl, { fetchImpl = globalThis.fetch, ttlMs = 60
 
   const vpath = (version, file) => (version ? `${version}/${file}` : file);
 
-  /** Parse llms.txt into [{ group, title, url, slug, description }]. */
-  function parseLlms(text, version) {
+  /**
+   * Parse llms.txt into { pages: [{ group, title, url, slug, description }], subs: [{ title, href }] }.
+   * Entries of a "## Sections" list that point at .txt files are sub-indexes (large sites), not pages.
+   */
+  function parseLlmsDoc(text, version, fixedGroup = null) {
     const pages = [];
-    let group = '';
+    const subs = [];
+    let group = fixedGroup || '';
     const basePath = base.pathname;
     for (const line of text.split('\n')) {
       const h = line.match(/^##\s+(.+?)\s*$/);
       if (h) {
         if (/^optional$/i.test(h[1])) break; // llms.txt spec: Optional links are secondary, not pages
-        group = h[1];
+        if (!fixedGroup) group = h[1];
         continue;
       }
       const m = line.match(/^\s*[-*]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*(?::\s*(.*))?$/);
       if (!m) continue;
       let pathname;
       try { pathname = new URL(m[2], base).pathname; } catch { continue; }
+      if (!fixedGroup && /^sections$/i.test(group) && /\.txt$/i.test(pathname)) {
+        subs.push({ title: m[1].replace(/\s*\(part \d+\)$/i, ''), href: new URL(m[2], base).href });
+        continue;
+      }
       let rel = pathname.startsWith(basePath) ? pathname.slice(basePath.length) : pathname.replace(/^\/+/, '');
       if (version && rel.startsWith(`${version}/`)) rel = rel.slice(version.length + 1);
       const slug = decodeURIComponent(rel).replace(/\.md$/i, '');
       if (!slug) continue;
       pages.push({ slug, title: m[1], description: m[3] || '', group, url: new URL(`${vpath(version, slug)}.md`, base).href });
     }
-    return pages;
+    return { pages, subs };
   }
 
   async function llmsFor(version) {
@@ -171,7 +179,23 @@ export function createReader(siteUrl, { fetchImpl = globalThis.fetch, ttlMs = 60
   }
 
   async function loadPages(version) {
-    return parseLlms(await llmsFor(version), version);
+    const root = parseLlmsDoc(await llmsFor(version), version);
+    if (!root.subs.length) return root.pages;
+    // Large sites: llms.txt lists sub-indexes under "## Sections". Fetch them (4 at a time) and merge.
+    const results = new Array(root.subs.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < root.subs.length) {
+        const i = next++;
+        const sub = root.subs[i];
+        const u = new URL(sub.href);
+        const rel = u.pathname.startsWith(base.pathname) ? u.pathname.slice(base.pathname.length) : u.pathname.replace(/^\/+/, '');
+        const text = u.origin === base.origin ? await getText(rel) : null;
+        results[i] = text === null ? [] : parseLlmsDoc(text, version, sub.title).pages;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, root.subs.length) }, worker));
+    return [...root.pages, ...results.flat()];
   }
 
   /** Resolve and fetch one page's Markdown (shared by get_page and get_code_examples). */

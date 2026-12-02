@@ -3,6 +3,7 @@ import { mapLimit, DEFAULT_LIMIT } from './concurrency.js';
 import { prefillHighlights } from './highlight-prefill.js';
 import { writeObjectsInv } from './api-python/site.js';
 import fs from 'node:fs/promises';
+import { buildLlmsFiles, getLlmsLimits, FULL_TRUNCATED_MARKER } from './llms-index.js';
 import { pathExists, ensureDir, emptyDir, writeFileIfChanged, copyFileIfChanged } from './fs-helpers.js';
 import pc from 'picocolors';
 import { fileURLToPath } from 'url';
@@ -594,15 +595,10 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
     console.log(`  ${pc.green('✓')} Built ${built} page${built !== 1 ? 's' : ''} + shared assets${draftNote}${skippedNote}`);
     if (buildOptions.llmsTxt || buildOptions.searchIndex) {
       profiler.start('llms');
-      await generateLlmsTxt({ config, pagesData, outDir, buildOptions, changesMd: !!(buildOptions.sitemap && config.url), skillMd: skillsEnabled(config) });
+      const llmsFiles = await generateLlmsTxt({ config, pagesData, outDir, buildOptions, changesMd: !!(buildOptions.sitemap && config.url), skillMd: skillsEnabled(config) });
       const invCount = await writeObjectsInv(outDir, { project: config.name || 'Documentation' });
       if (invCount) console.log(`  ${pc.green('✓')} Generated objects.inv (${invCount} Python objects)`);
-      if (buildOptions.llmsTxt) {
-        outputTracker.add(path.join(outDir, 'llms.txt'));
-        outputTracker.add(path.join(outDir, 'llms-full.txt'));
-        outputTracker.add(path.join(outDir, 'sitemap.md'));
-      }
-      if (buildOptions.searchIndex) outputTracker.add(path.join(outDir, 'search-index.json'));
+      for (const file of llmsFiles) outputTracker.add(file);
       profiler.end('llms');
     }
   }
@@ -836,15 +832,10 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
     }
     if (buildOptions.llmsTxt || buildOptions.searchIndex) {
       profiler.start('llms');
-      await generateLlmsTxt({ config, pagesData: defaultPagesData, outDir: defaultDir, version: defaultVersion, buildOptions, changesMd: !!(buildOptions.sitemap && config.url), skillMd: skillsEnabled(config) });
+      const llmsFiles = await generateLlmsTxt({ config, pagesData: defaultPagesData, outDir: defaultDir, version: defaultVersion, buildOptions, changesMd: !!(buildOptions.sitemap && config.url), skillMd: skillsEnabled(config) });
       await writeObjectsInv(defaultDir, { project: config.name || 'Documentation', version: String(defaultVersion || '') });
       profiler.end('llms');
-      if (buildOptions.llmsTxt) {
-        outputTracker.add(path.join(defaultDir, 'llms.txt'));
-        outputTracker.add(path.join(defaultDir, 'llms-full.txt'));
-        outputTracker.add(path.join(defaultDir, 'sitemap.md'));
-      }
-      if (buildOptions.searchIndex) outputTracker.add(path.join(defaultDir, 'search-index.json'));
+      for (const file of llmsFiles) outputTracker.add(file);
     }
     if (pdfOptions.enabled) {
       await generatePdfs({ outDir: defaultDir, config, pagesData: defaultPagesData, pdfOptions });
@@ -988,13 +979,8 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
 
     await writeFileIfChanged(path.join(versionDir, '_manifest.json'), JSON.stringify(manifest, null, 2), incremental);
     if (!offline && (buildOptions.llmsTxt || buildOptions.searchIndex)) {
-      await generateLlmsTxt({ config: versionConf, pagesData: versionPagesData, outDir: versionDir, version: entry.version, buildOptions });
-      if (buildOptions.llmsTxt) {
-        outputTracker.add(path.join(versionDir, 'llms.txt'));
-        outputTracker.add(path.join(versionDir, 'llms-full.txt'));
-        outputTracker.add(path.join(versionDir, 'sitemap.md'));
-      }
-      if (buildOptions.searchIndex) outputTracker.add(path.join(versionDir, 'search-index.json'));
+      const llmsFiles = await generateLlmsTxt({ config: versionConf, pagesData: versionPagesData, outDir: versionDir, version: entry.version, buildOptions });
+      for (const file of llmsFiles) outputTracker.add(file);
     }
 
     versionPages[entry.version] = pageListOf(versionPagesData, versionConf);
@@ -1120,7 +1106,7 @@ function stripFrontmatter(src) {
 let generatorFingerprint;
 async function getGeneratorFingerprint() {
   if (!generatorFingerprint) {
-    const sources = await Promise.all(['build.js', 'agent-docs.js'].map(file => fs.readFile(new URL(`./${file}`, import.meta.url), 'utf8')));
+    const sources = await Promise.all(['build.js', 'agent-docs.js', 'llms-index.js'].map(file => fs.readFile(new URL(`./${file}`, import.meta.url), 'utf8')));
     generatorFingerprint = contentHash(sources.join('\0'));
   }
   return generatorFingerprint;
@@ -1129,7 +1115,8 @@ async function getGeneratorFingerprint() {
 async function generateLlmsTxt({ config, pagesData, outDir, version = null, buildOptions = null, changesMd = false, skillMd = false }) {
   const includeLlms = !buildOptions || buildOptions.llmsTxt !== false;
   const includeSearch = !buildOptions || buildOptions.searchIndex !== false;
-  if (!includeLlms && !includeSearch) return;
+  if (!includeLlms && !includeSearch) return [];
+  const written = (outputs) => Object.keys(outputs).map(file => path.join(outDir, file));
 
   let cacheKey = null;
   if (buildOptions?.incremental && Object.values(pagesData).every(page => typeof page.outputMarkdown === 'string')) {
@@ -1143,9 +1130,14 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
       }
-      const expected = [...(includeLlms ? ['llms.txt', 'llms-full.txt', 'sitemap.md'] : []), ...(includeSearch ? ['search-index.json'] : [])];
+      const base = [...(includeLlms ? ['llms.txt', 'llms-full.txt', 'sitemap.md'] : []), ...(includeSearch ? ['search-index.json'] : [])];
+      // Split indexes and per-tab files are extra outputs recorded in the cache entry itself.
+      const expected = outputs && typeof outputs === 'object' && !Array.isArray(outputs)
+        ? Object.keys(outputs).filter(file => base.includes(file) || (includeLlms && /\.txt$/.test(file) && !file.startsWith('/') && !file.split('/').includes('..')))
+        : [];
       if (outputs && typeof outputs === 'object' && !Array.isArray(outputs)
-        && Object.keys(outputs).length === expected.length
+        && expected.length === Object.keys(outputs).length
+        && base.every(file => typeof outputs[file] === 'string')
         && expected.every(file => typeof outputs[file] === 'string')) {
         let matches = true;
         for (const file of expected) {
@@ -1158,7 +1150,7 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
         }
         if (matches) {
           console.log(`  ${pc.dim('○')} Reused cached documentation indexes`);
-          return;
+          return written(outputs);
         }
       } else {
         console.warn('  Warning: invalid documentation index cache; regenerating');
@@ -1181,7 +1173,7 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
     let section = sectionByKey.get(key);
     if (!section) {
       const title = entry.tabLabel && entry.group ? `${entry.tabLabel} — ${entry.group}` : (entry.tabLabel || entry.group || 'Pages');
-      section = { title, tabLabel: entry.tabLabel || '', group: entry.group || '', ids: [] };
+      section = { title, tab: entry.tab || '', tabLabel: entry.tabLabel || '', group: entry.group || '', ids: [] };
       sectionByKey.set(key, section);
       sections.push(section);
     }
@@ -1195,25 +1187,38 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
     // Not a URL: a literal "{slug}" link reads as a broken link to crawlers and link checkers.
     lines.push(`\n> Raw Markdown for each page: append \`.md\` to the page URL, or request the page with \`Accept: text/markdown\`. Every link below already points at the Markdown.`);
     lines.push('');
+    const { fullMaxChars, indexMaxChars } = getLlmsLimits(config);
+    const pageLine = (id) => {
+      const { meta } = pagesData[id];
+      const title = meta.title || toLabel(id);
+      const desc = meta.description || meta.desc || '';
+      const mdUrl = getMarkdownUrl(config, id, version);
+      return desc ? `- [${title}](${mdUrl}): ${desc}` : `- [${title}](${mdUrl})`;
+    };
+    const llmsSections = sections.map(section => ({ title: section.title, lines: section.ids.map(pageLine) }));
+    const llmsUrl = getLlmsTxtUrl(config, version);
+    const dirUrl = llmsUrl.replace(/llms\.txt$/, '');
+    const optional = [`- [Site map](${getMarkdownUrl(config, 'sitemap', version)})`];
+    if (changesMd) optional.push(`- [Recent changes](${getMarkdownUrl(config, 'changes', version)})`);
+    optional.push(`- [Full documentation](${llmsUrl.replace(/llms\.txt$/, 'llms-full.txt')})`);
+    if (skillMd) optional.push(`- [Agent skill](${getAgentBaseUrl(config)}${SKILL_MD_PATH})`);
+
+    // Per-tab indexes: <tab-id>/llms.txt, each covering only that tab's groups.
+    const tabFiles = {};
+    const tabIds = new Map();
     for (const section of sections) {
-      lines.push(`## ${section.title}`);
-      lines.push('');
-      for (const id of section.ids) {
-        const { meta } = pagesData[id];
-        const title = meta.title || toLabel(id);
-        const desc = meta.description || meta.desc || '';
-        const mdUrl = getMarkdownUrl(config, id, version);
-        lines.push(desc ? `- [${title}](${mdUrl}): ${desc}` : `- [${title}](${mdUrl})`);
-      }
-      lines.push('');
+      if (section.tab && section.tabLabel && /^[a-z0-9][a-z0-9_-]*$/i.test(section.tab) && section.tab !== 'llms' && !tabIds.has(section.tab)) tabIds.set(section.tab, section.tabLabel);
     }
-    lines.push('## Optional', '');
-    lines.push(`- [Site map](${getMarkdownUrl(config, 'sitemap', version)})`);
-    if (changesMd) lines.push(`- [Recent changes](${getMarkdownUrl(config, 'changes', version)})`);
-    lines.push(`- [Full documentation](${getLlmsTxtUrl(config, version).replace(/llms\.txt$/, 'llms-full.txt')})`);
-    if (skillMd) lines.push(`- [Agent skill](${getAgentBaseUrl(config)}${SKILL_MD_PATH})`);
-    lines.push('');
-    outputs['llms.txt'] = lines.join('\n');
+    for (const [tabId, tabLabel] of tabIds) {
+      const tabSections = sections.map((section, i) => ({ section, i })).filter(({ section }) => section.tab === tabId)
+        .map(({ section, i }) => ({ title: section.group || 'Pages', lines: llmsSections[i].lines }));
+      const tabHeader = [`# ${siteTitle}: ${tabLabel}`, ...lines.slice(1)];
+      const tabOptional = [`- [Site index](${llmsUrl})`, `- [Full documentation](${llmsUrl.replace(/llms\.txt$/, 'llms-full.txt')})`];
+      const files = buildLlmsFiles({ siteTitle: `${siteTitle}: ${tabLabel}`, headerLines: tabHeader, sections: tabSections, optionalLines: tabOptional, maxChars: indexMaxChars, baseUrl: `${dirUrl}${tabId}/` });
+      for (const [rel, text] of Object.entries(files)) tabFiles[`${tabId}/${rel}`] = text;
+      optional.push(`- [${tabLabel} index](${dirUrl}${tabId}/llms.txt)`);
+    }
+    Object.assign(outputs, buildLlmsFiles({ siteTitle, headerLines: lines, sections: llmsSections, optionalLines: optional, maxChars: indexMaxChars, baseUrl: dirUrl }), tabFiles);
 
     // ── sitemap.md: the navigation tree (tabs, groups, nested groups) as Markdown ──
     const map = [`# ${siteTitle} site map`];
@@ -1245,6 +1250,11 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
     '',
   ] : [];
   const searchIndex = [];
+  const { fullMaxChars: fullLimit } = getLlmsLimits(config);
+  let fullLen = fullParts.join('\n').length;
+  let fullPages = 0;
+  let fullTotal = 0;
+  let fullTruncated = false;
 
   for (const section of sections) {
     const groupName = section.group || 'Pages';
@@ -1258,11 +1268,18 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
       }
       if (typeof src === 'string') {
         if (includeLlms) {
-          fullParts.push('---');
-          fullParts.push(`# Source: ${id}.md`);
-          fullParts.push('');
-          fullParts.push(src.trim());
-          fullParts.push('');
+          fullTotal++;
+          if (!fullTruncated) {
+            const chunk = ['---', `# Source: ${id}.md`, '', src.trim(), ''];
+            const added = 1 + chunk.join('\n').length;
+            if (fullLimit > 0 && fullPages > 0 && fullLen + added > fullLimit) {
+              fullTruncated = true;
+            } else {
+              fullParts.push(...chunk);
+              fullLen += added;
+              fullPages++;
+            }
+          }
         }
         if (includeSearch) {
           const { meta } = pagesData[id];
@@ -1280,10 +1297,15 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
     }
   }
 
-  if (includeLlms) outputs['llms-full.txt'] = fullParts.join('\n');
+  if (includeLlms) {
+    outputs['llms-full.txt'] = fullParts.join('\n') + (fullTruncated ? FULL_TRUNCATED_MARKER : '');
+    if (fullTruncated) console.warn(`  Warning: llms-full.txt reached the agents.llms.fullMaxChars limit (${fullLimit}); included ${fullPages} of ${fullTotal} pages`);
+  }
   if (includeSearch) outputs['search-index.json'] = JSON.stringify(searchIndex);
-  await Promise.all(Object.entries(outputs).map(([file, contents]) =>
-    writeFileIfChanged(path.join(outDir, file), contents, buildOptions?.incremental)));
+  await Promise.all(Object.entries(outputs).map(async ([file, contents]) => {
+    await ensureDir(path.dirname(path.join(outDir, file)));
+    await writeFileIfChanged(path.join(outDir, file), contents, buildOptions?.incremental);
+  }));
   if (cacheKey) await writeGeneratorCache(cacheKey, JSON.stringify(outputs));
 
   const count = Object.keys(pagesData).length;
@@ -1291,6 +1313,7 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
   if (includeLlms) parts.push('llms.txt', 'llms-full.txt', 'sitemap.md');
   if (includeSearch) parts.push('search-index.json');
   console.log(`  ${pc.green('✓')} Generated ${parts.join(' + ')} (${count} page${count !== 1 ? 's' : ''} indexed)`);
+  return written(outputs);
 }
 
 async function generateChangesMd({ config, pagesData, outDir, version = null, lastmods = {}, incremental = false }) {
