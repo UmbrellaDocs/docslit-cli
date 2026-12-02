@@ -101,6 +101,15 @@ describe('versioned build: generated mcp-server.js', () => {
     expect(await fs.pathExists(path.join(out, 'assets', 'pic.png'))).toBe(true);
   });
 
+  it('copies the generated favicon into every version directory', async () => {
+    const rootFavicon = await fs.readFile(path.join(out, 'favicon.svg'), 'utf8');
+    for (const v of ['2.0', '1.0']) {
+      expect(await fs.readFile(path.join(out, v, 'favicon.svg'), 'utf8')).toBe(rootFavicon);
+    }
+    const page = await fs.readFile(path.join(out, '2.0', 'intro.html'), 'utf8');
+    expect(page).toContain('href="favicon.svg"');
+  });
+
   it('serves the default version by default and any version on request over stdio', async () => {
     const res = await driveStdio(path.join(out, 'mcp-server.js'), [
       { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '0' } } },

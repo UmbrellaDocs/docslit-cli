@@ -253,6 +253,18 @@ function _assetDest(p) {
   return rel.startsWith('..') ? path.basename(rel) : rel;
 }
 
+async function copyVersionFavicon(config, outDir, versionDir, incremental, outputTracker) {
+  const favicon = config.favicon;
+  if (favicon && /^https?:\/\//i.test(String(favicon))) return;
+  const relativePath = favicon ? _assetDest(favicon) : 'favicon.svg';
+  const source = path.join(outDir, relativePath);
+  if (!await pathExists(source)) return;
+  const destination = path.join(versionDir, relativePath);
+  await ensureDir(path.dirname(destination));
+  await copyFileIfChanged(source, destination, incremental);
+  outputTracker.add(destination);
+}
+
 function _writeSearchIndexJs(outDir, searchIndex) {
   const js = `window.__DOCSLIT_SEARCH_INDEX__=${JSON.stringify(searchIndex)};`;
   // Offline pages load FlexSearch as a classic script (modules can't load on file://).
@@ -777,6 +789,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
   if (pagesUseMath(defaultPagesData)) await writeKatexAssets(defaultDir);
   // pages are served from /<version>/..., so their relative image / poster / download paths resolve inside the version dir
   await copyDocsMedia(path.join(cwd, 'docs'), defaultDir, { locales: false, quiet: true, incremental, outputTracker });
+  await copyVersionFavicon(config, outDir, defaultDir, incremental, outputTracker);
   if (offline) {
     await ensureDir(defaultDir);
     const defaultShell = await renderShell({
@@ -928,6 +941,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
 
     await ensureDir(versionDir);
     await copyDocsMedia(path.join(cwd, 'docs'), versionDir, { locales: false, quiet: true, incremental, outputTracker });
+    await copyVersionFavicon(config, outDir, versionDir, incremental, outputTracker);
     if (pagesUseMath(versionPagesData)) await writeKatexAssets(versionDir);
     const versionTitleMap = buildTitleMap(versionPagesData);
     const versionNavMeta = buildNavMeta(versionPagesData);
