@@ -99,8 +99,9 @@ export const COMMANDS = [
   {
     name: 'dev', group: 'Build and preview',
     usage: ['docslit dev [options]'],
-    summary: 'Start the local dev server with live reload.',
+    summary: 'Start the local dev server with live reload. In an unmodified Mintlify repo (docs.json or mint.json, no docslit.json) it converts and serves it through compatibility mode and re-converts on change.',
     options: [
+      ['--no-compat', 'Disable Mintlify compatibility mode'],
       ['--port <number>', 'Port to listen on (default: 3000)'],
       ['--theme-picker', 'Show a floating control to try every theme, palette and mode on your content (dev only; never written to builds)'],
     ],
@@ -108,8 +109,9 @@ export const COMMANDS = [
   {
     name: 'build', group: 'Build and preview',
     usage: ['docslit build [options]'],
-    summary: 'Build the static site (default output: ./dist).',
+    summary: 'Build the static site (default output: ./dist). In an unmodified Mintlify repo (docs.json or mint.json, no docslit.json) it builds through compatibility mode.',
     options: [
+      ['--no-compat', 'Disable Mintlify compatibility mode (the build then needs a docslit.json)'],
       ['--out <dir>', 'Output directory (default: dist)'],
       ['--offline', 'Inline all page data so the site works by opening index.html directly (no server needed)'],
       ['--no-minify', 'Skip CSS/JS minification (useful when inspecting the output)'],

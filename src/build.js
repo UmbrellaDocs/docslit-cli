@@ -286,6 +286,7 @@ export async function build({
   noSitemap = false,
   profile = false,
   verbose = false,
+  displayCwd = process.cwd(),
 } = {}) {
   const t0 = performance.now();
   const cwd = process.cwd();
@@ -415,15 +416,16 @@ export async function build({
   await outputTracker.finish(buildOptions.incremental);
   profiler.end('cleanup');
 
+  const shownOut = path.relative(displayCwd, outDir) || '.';
   const sizeKb = await getDirSize(outDir);
   const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
   profiler.log();
-  console.log(`\n  ${pc.bold('Done!')} Output: ${pc.cyan(path.relative(cwd, outDir))}/ (${sizeKb} KB) in ${pc.green(elapsed + 's')}\n`);
+  console.log(`\n  ${pc.bold('Done!')} Output: ${pc.cyan(shownOut)}/ (${sizeKb} KB) in ${pc.green(elapsed + 's')}\n`);
   if (buildOptions.offline) {
-    console.log(`  Serve locally:  ${pc.cyan(`npx serve ${out}`)}  ${pc.dim('or')}  ${pc.cyan(`open ${out}/index.html`)}`);
+    console.log(`  Serve locally:  ${pc.cyan(`npx serve ${shownOut}`)}  ${pc.dim('or')}  ${pc.cyan(`open ${shownOut}/index.html`)}`);
     console.log(`  ${pc.dim('Self-contained — no internet connection required')}\n`);
   } else {
-    console.log(`  Serve locally:  ${pc.cyan('npx serve dist')}`);
+    console.log(`  Serve locally:  ${pc.cyan(`npx serve ${shownOut}`)}`);
     console.log(`  Deploy to:      GitHub Pages, Vercel, Netlify, S3, or any static host\n`);
   }
 }

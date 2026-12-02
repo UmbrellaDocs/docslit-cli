@@ -174,7 +174,7 @@ export async function runImport(options) {
   for (const f of all) {
     if (!isMd(f)) continue;
     if (vendor === 'mkdocs') continue; // pages were registered from docs_dir by the adapter
-    if (/^(README|CHANGELOG|LICENSE|CONTRIBUTING|CODE_OF_CONDUCT)\.md$/i.test(f) && vendor === 'mintlify') { imp.report('info', 'file-skipped', `${f} looks like a repository file, not a docs page; skipped.`, { file: f }); continue; }
+    if (/^(README|CHANGELOG|LICENSE|CONTRIBUTING|CODE_OF_CONDUCT|AGENTS|CLAUDE|GEMINI|SECURITY)\.md$/i.test(f) && vendor === 'mintlify') { imp.report('info', 'file-skipped', `${f} looks like a repository file, not a docs page; skipped.`, { file: f }); continue; }
     if (f === 'SUMMARY.md' && vendor === 'gitbook') continue;
     if (isSnippetPath(f)) { snippetFiles.push(f); continue; }
     if ([...(imp.consumedDirs || [])].some((d) => f.startsWith(d + '/'))) continue;
