@@ -51,6 +51,8 @@ export default async function middleware(request) {
     headers: {
       'Content-Type': 'text/markdown; charset=utf-8',
       'Vary': 'Accept',
+      'X-Robots-Tag': 'noindex',
+      'Link': '<' + url.origin + pathname + '>; rel="canonical"',
       'Cache-Control': 'public, max-age=0, must-revalidate',
     },
   });
@@ -64,7 +66,7 @@ function vercelJson(outDir) {
     outputDirectory: outDir,
     cleanUrls: true,
     trailingSlash: false,
-    headers: [{ source: '/(.*)\\.md', headers: [{ key: 'Content-Type', value: 'text/markdown; charset=utf-8' }] }],
+    headers: [{ source: '/(.*)\\.md', headers: [{ key: 'Content-Type', value: 'text/markdown; charset=utf-8' }, { key: 'X-Robots-Tag', value: 'noindex' }] }],
   }, null, 2) + '\n';
 }
 

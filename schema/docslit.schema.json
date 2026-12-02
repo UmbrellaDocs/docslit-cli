@@ -248,6 +248,27 @@
       "type": "boolean",
       "description": "Set to true to generate an Open Graph image for every page (off by default; same as build.ogImages: true or `docslit build --og-images`). Pages can opt out individually with ogImage: false in frontmatter."
     },
+    "agents": {
+      "type": "object",
+      "description": "Settings for AI agents and crawlers.",
+      "properties": {
+        "markdownFrontmatter": {
+          "type": "boolean",
+          "description": "Add title, description, url, updated (from git) and tokens to the frontmatter of each generated .md copy (off by default)."
+        },
+        "contentSignals": {
+          "type": "object",
+          "description": "Content-Signal preferences written to robots.txt for every crawler. Omitted keys are left out of the signal.",
+          "properties": {
+            "search": { "type": "boolean", "description": "Allow content to be indexed for search." },
+            "aiInput": { "type": "boolean", "description": "Allow content to be used as input for AI answers (retrieval, grounding)." },
+            "aiTrain": { "type": "boolean", "description": "Allow content to be used to train AI models." }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "analytics": {
       "type": "object",
       "description": "Analytics snippet preset injected into every page.",

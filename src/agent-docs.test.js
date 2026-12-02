@@ -3,6 +3,7 @@ import {
   buildAgentDirectiveHtml,
   buildAgentDirectiveMarkdown,
   buildMarkdownPattern,
+  contentSignalValue,
   getLlmsTxtUrl,
   getMarkdownUrl,
   prependAgentDirectiveToMarkdown,
@@ -37,5 +38,56 @@ describe('agent-docs helpers', () => {
     expect(html).toContain('agent-docs-directive');
     expect(html).toContain('href="https://docs.example.com/0.1/llms.txt"');
     expect(html).toContain('clip:rect(0,0,0,0)');
+  });
+});
+
+describe('contentSignalValue', () => {
+  it('renders all three keys in fixed order', () => {
+    const c = { agents: { contentSignals: { aiTrain: false, aiInput: true, search: true } } };
+    expect(contentSignalValue(c)).toBe('search=yes, ai-input=yes, ai-train=no');
+  });
+
+  it('renders only the keys that are set', () => {
+    expect(contentSignalValue({ agents: { contentSignals: { aiTrain: false } } })).toBe('ai-train=no');
+  });
+
+  it('returns empty string when absent', () => {
+    expect(contentSignalValue({})).toBe('');
+    expect(contentSignalValue({ agents: {} })).toBe('');
+    expect(contentSignalValue({ agents: { contentSignals: {} } })).toBe('');
+  });
+
+  it('ignores non-boolean values', () => {
+    const c = { agents: { contentSignals: { search: 'yes', aiInput: 1, aiTrain: true } } };
+    expect(contentSignalValue(c)).toBe('ai-train=yes');
+    expect(contentSignalValue({ agents: { contentSignals: { search: 'yes' } } })).toBe('');
+  });
+});
+
+describe('agent URLs with basePath', () => {
+  const withBase = { url: 'https://ex.com/', basePath: '/docs' };
+
+  it('adds basePath to absolute URLs', () => {
+    expect(getLlmsTxtUrl(withBase)).toBe('https://ex.com/docs/llms.txt');
+    expect(getLlmsTxtUrl(withBase, 'v2')).toBe('https://ex.com/docs/v2/llms.txt');
+    expect(getMarkdownUrl(withBase, 'index')).toBe('https://ex.com/docs/index.md');
+    expect(buildMarkdownPattern(withBase, 'v2')).toBe('https://ex.com/docs/v2/{slug}.md');
+    expect(buildAgentDirectiveMarkdown(withBase, 'index')).toContain('(https://ex.com/docs/index.md)');
+  });
+
+  it('normalizes basePath without leading or with trailing slashes', () => {
+    expect(getLlmsTxtUrl({ url: 'https://ex.com', basePath: 'docs/' })).toBe('https://ex.com/docs/llms.txt');
+  });
+
+  it('adds basePath to relative URLs when url is unset', () => {
+    expect(getLlmsTxtUrl({ basePath: '/docs' })).toBe('/docs/llms.txt');
+    expect(getMarkdownUrl({ basePath: '/docs' }, 'faq')).toBe('/docs/faq.md');
+    expect(buildMarkdownPattern({ basePath: '/docs' })).toBe('/docs/{slug}.md');
+    expect(buildAgentDirectiveHtml({ basePath: '/docs' })).toContain('href="/docs/llms.txt"');
+  });
+
+  it('leaves URLs unchanged without basePath', () => {
+    expect(getLlmsTxtUrl({})).toBe('/llms.txt');
+    expect(getMarkdownUrl({ url: 'https://ex.com' }, 'faq')).toBe('https://ex.com/faq.md');
   });
 });

@@ -12,11 +12,14 @@ import { sidebarLabel } from './sidebar.js';
 import { hasTabs, tabIdForPage, tabLandingId, walkPages, pageNavMeta, isNoindexMeta, isSearchableMeta, collectHiddenIds } from './navigation.js';
 import { pageClientInfo, withApiTab } from './nav-chrome.js';
 import { renderShell, renderPage, buildOfflineThemeInitFile, buildOfflineAppFile, isEsbuildAvailable, LIT_VENDOR_FILES } from './template.js';
+import * as yaml from 'js-yaml';
 import { resolveSiteTheme } from './themes.js';
 import { resolvePdfOptions, buildPdfManifest, getChapterManifest, generatePdfs } from './pdf.js';
 import {
   buildAgentDirectiveMarkdown,
   buildMarkdownPattern,
+  contentSignalValue,
+  getAgentBaseUrl,
   getLlmsTxtUrl,
   getMarkdownUrl,
   getVersionPathPrefix,
@@ -121,11 +124,52 @@ function getRuntimeAttributes(config, version = null, branch = null) {
   return attrs;
 }
 
-async function writePageMarkdown(destMd, content, config, id, version = null, llmsEnabled = true, incremental = false) {
+async function writePageMarkdown(destMd, content, config, id, version = null, llmsEnabled = true, incremental = false, agentFrontmatter = null) {
   await ensureDir(path.dirname(destMd));
+  if (agentFrontmatter) content = withAgentFrontmatter(content, agentFrontmatter);
   const markdown = prependAgentDirectiveToMarkdown(content, buildAgentDirectiveMarkdown(config, id, version, llmsEnabled));
   await writeFileIfChanged(destMd, markdown, incremental);
   return markdown;
+}
+
+/**
+ * Opt-in (agents.markdownFrontmatter): fields for the frontmatter of a page's .md copy.
+ * Returns null when the option is off, so default builds do no extra work (no git reads).
+ * `withDate` is false for versions built from other git branches: the working-tree
+ * date would be wrong for them.
+ */
+async function buildAgentFrontmatter({ config, id, meta, version = null, locale = null, untranslated = false, sourcePath = null, cwd, cache, withDate = true }) {
+  if (!config.agents?.markdownFrontmatter) return null;
+  const fm = { title: meta.title || toLabel(id) };
+  const description = meta.description || meta.desc;
+  if (description) fm.description = description;
+  if (config.url) {
+    // Same prefix order as the canonical in renderPage: basePath, locale, version.
+    const localePrefix = locale && !untranslated ? `/${locale}` : '';
+    fm.url = `${config.url.replace(/\/$/, '')}${normalizeBasePath(config.basePath)}${localePrefix}${version ? `/${version}` : ''}/${id}`;
+  }
+  if (withDate) {
+    const { getFileLastmod } = await import('./git-dates.js');
+    fm.updated = await getFileLastmod(cwd, sourcePath || path.join('docs', `${id}.md`), cache);
+  }
+  return fm;
+}
+
+function withAgentFrontmatter(content, generated) {
+  const m = content.match(/^---\n([\s\S]*?)\n---\n?/);
+  let authored = {};
+  if (m) {
+    try { authored = yaml.load(m[1]) || {}; } catch { return content; }
+    if (typeof authored !== 'object' || Array.isArray(authored)) return content;
+  }
+  const body = m ? content.slice(m[0].length) : content;
+  const { title, description, ...forced } = generated;
+  const data = { ...authored };
+  if (data.title == null) data.title = title;
+  if (description && data.description == null) data.description = description;
+  Object.assign(data, forced);
+  data.tokens = Math.ceil(body.trim().length / 4);
+  return `---\n${yaml.dump(data, { lineWidth: -1 })}---\n${body}`;
 }
 
 function _formatBytes(b) {
@@ -345,6 +389,7 @@ async function prefillPageHighlights(cwd, ids, profiler) {
 
 async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions, siteTheme, hooks, basePath, profiler, outputTracker }) {
   const { offline, minify, incremental } = buildOptions;
+  const mdDateCache = {}; // shared git-date cache for agents.markdownFrontmatter
   const pageIds = getAllPageIds(config);
   const pagesData = {};
   const draftPageIds = [];
@@ -425,7 +470,8 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
       const mdContent = isApiPage && specData && buildApiPageMarkdown
         ? buildApiPageMarkdown(preprocessedMarkdown, specData)
         : preprocessedMarkdown;
-      pagesData[id].outputMarkdown = await writePageMarkdown(destMd, mdContent, config, id, null, buildOptions.llmsTxt, incremental);
+      pagesData[id].outputMarkdown = await writePageMarkdown(destMd, mdContent, config, id, null, buildOptions.llmsTxt, incremental,
+        await buildAgentFrontmatter({ config, id, meta, cwd, cache: mdDateCache }));
       outputTracker.add(destMd);
     }
     built++;
@@ -500,12 +546,13 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
     console.log(`  ${pc.green('✓')} Built ${built} page${built !== 1 ? 's' : ''} + shared assets${draftNote}${skippedNote}`);
     if (buildOptions.llmsTxt || buildOptions.searchIndex) {
       profiler.start('llms');
-      await generateLlmsTxt({ config, pagesData, outDir, buildOptions });
+      await generateLlmsTxt({ config, pagesData, outDir, buildOptions, changesMd: !!(buildOptions.sitemap && config.url) });
       const invCount = await writeObjectsInv(outDir, { project: config.name || 'Documentation' });
       if (invCount) console.log(`  ${pc.green('✓')} Generated objects.inv (${invCount} Python objects)`);
       if (buildOptions.llmsTxt) {
         outputTracker.add(path.join(outDir, 'llms.txt'));
         outputTracker.add(path.join(outDir, 'llms-full.txt'));
+        outputTracker.add(path.join(outDir, 'sitemap.md'));
       }
       if (buildOptions.searchIndex) outputTracker.add(path.join(outDir, 'search-index.json'));
       profiler.end('llms');
@@ -519,13 +566,15 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
       const lastmods = await getPageLastmods(cwd, pagesData);
       await generateRobotsTxt({ config, outDir, buildOptions });
       await generateSitemap({ config, pagesData, outDir, lastmods, buildOptions });
+      await generateChangesMd({ config, pagesData, outDir, lastmods, incremental });
+      outputTracker.add(path.join(outDir, 'changes.md'));
       outputTracker.add(path.join(outDir, 'robots.txt'));
       outputTracker.add(path.join(outDir, 'sitemap.xml'));
       profiler.end('seo');
     }
-    await generateMarkdownMiddleware({ pageIds: Object.keys(pagesData), outDir, cwd, basePath, incremental });
+    await generateMarkdownMiddleware({ pageIds: Object.keys(pagesData), outDir, cwd, basePath, incremental, config, llmsTxt: buildOptions.llmsTxt !== false });
     if (buildOptions.mcp) {
-      await generateAgentJson({ config, pageIds: Object.keys(pagesData), pagesData, outDir, buildOptions });
+      await generateAgentJson({ config, pageIds: Object.keys(pagesData), pagesData, outDir, buildOptions, changesMd: !!(buildOptions.sitemap && config.url) });
       await generateMcpServer({ config, pagesData, outDir, buildOptions });
       outputTracker.add(path.join(outDir, '.well-known', 'agent.json'));
       outputTracker.add(path.join(outDir, 'mcp-server.js'));
@@ -575,6 +624,7 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
 
 async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOptions, pdfOptions, siteTheme, hooks, basePath, profiler, outputTracker }) {
   const { offline, minify, incremental } = buildOptions;
+  const mdDateCache = {}; // shared git-date cache for agents.markdownFrontmatter
   const defaultVersion = versionConfig.default;
   const defaultEntry = versionConfig.list.find(v => v.version === defaultVersion);
   const defaultBranch = defaultEntry?.branch || 'main';
@@ -643,7 +693,8 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
       const mdContent = isApiPage && specData && buildApiPageMarkdown
         ? buildApiPageMarkdown(preprocessedMarkdown, specData)
         : preprocessedMarkdown;
-      defaultPagesData[id].outputMarkdown = await writePageMarkdown(destMd, mdContent, config, id, defaultVersion, buildOptions.llmsTxt, incremental);
+      defaultPagesData[id].outputMarkdown = await writePageMarkdown(destMd, mdContent, config, id, defaultVersion, buildOptions.llmsTxt, incremental,
+        await buildAgentFrontmatter({ config, id, meta, version: defaultVersion, cwd, cache: mdDateCache }));
       outputTracker.add(destMd);
     }
     built++;
@@ -730,12 +781,13 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
     }
     if (buildOptions.llmsTxt || buildOptions.searchIndex) {
       profiler.start('llms');
-      await generateLlmsTxt({ config, pagesData: defaultPagesData, outDir: defaultDir, version: defaultVersion, buildOptions });
+      await generateLlmsTxt({ config, pagesData: defaultPagesData, outDir: defaultDir, version: defaultVersion, buildOptions, changesMd: !!(buildOptions.sitemap && config.url) });
       await writeObjectsInv(defaultDir, { project: config.name || 'Documentation', version: String(defaultVersion || '') });
       profiler.end('llms');
       if (buildOptions.llmsTxt) {
         outputTracker.add(path.join(defaultDir, 'llms.txt'));
         outputTracker.add(path.join(defaultDir, 'llms-full.txt'));
+        outputTracker.add(path.join(defaultDir, 'sitemap.md'));
       }
       if (buildOptions.searchIndex) outputTracker.add(path.join(defaultDir, 'search-index.json'));
     }
@@ -801,7 +853,8 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
         versionPagesData[id] = { meta, html };
         if (!offline) {
           const destMd = path.join(versionDir, `${id}.md`);
-          versionPagesData[id].outputMarkdown = await writePageMarkdown(destMd, preprocessedMarkdown, config, id, entry.version, buildOptions.llmsTxt, incremental);
+          versionPagesData[id].outputMarkdown = await writePageMarkdown(destMd, preprocessedMarkdown, config, id, entry.version, buildOptions.llmsTxt, incremental,
+            await buildAgentFrontmatter({ config, id, meta, version: entry.version, cwd, withDate: false }));
           outputTracker.add(destMd);
         }
         manifest[id] = entry.version;
@@ -882,6 +935,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
       if (buildOptions.llmsTxt) {
         outputTracker.add(path.join(versionDir, 'llms.txt'));
         outputTracker.add(path.join(versionDir, 'llms-full.txt'));
+        outputTracker.add(path.join(versionDir, 'sitemap.md'));
       }
       if (buildOptions.searchIndex) outputTracker.add(path.join(versionDir, 'search-index.json'));
     }
@@ -917,14 +971,17 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
       const lastmods = await getPageLastmods(cwd, allPagesData);
       await generateRobotsTxt({ config, outDir, versionConfig, buildOptions });
       await generateSitemap({ config, pagesData: allPagesData, outDir, versionConfig, defaultVersion, lastmods, buildOptions });
+      // Only the default version has git dates for its pages; other versions come from other branches.
+      await generateChangesMd({ config, pagesData: defaultPagesData, outDir: defaultDir, version: defaultVersion, lastmods, incremental });
+      outputTracker.add(path.join(defaultDir, 'changes.md'));
       outputTracker.add(path.join(outDir, 'robots.txt'));
       for (const entry of versionConfig.list) outputTracker.add(path.join(outDir, entry.version, 'sitemap.xml'));
       profiler.end('seo');
     }
     const allPageIds = Object.keys(allPagesData);
-    await generateMarkdownMiddleware({ pageIds: allPageIds, outDir, cwd, versionConfig, basePath, incremental });
+    await generateMarkdownMiddleware({ pageIds: allPageIds, outDir, cwd, versionConfig, basePath, incremental, config, llmsTxt: buildOptions.llmsTxt !== false });
     if (buildOptions.mcp) {
-      await generateAgentJson({ config, pageIds: allPageIds, pagesData: allPagesData, outDir, versionConfig, buildOptions });
+      await generateAgentJson({ config, pageIds: allPageIds, pagesData: allPagesData, outDir, versionConfig, buildOptions, changesMd: !!(buildOptions.sitemap && config.url) });
       await generateMcpServer({ config, pagesData: allPagesData, outDir, versionConfig, versionPages, buildOptions });
       outputTracker.add(path.join(outDir, '.well-known', 'agent.json'));
       outputTracker.add(path.join(outDir, 'mcp-server.js'));
@@ -1007,7 +1064,7 @@ async function getGeneratorFingerprint() {
   return generatorFingerprint;
 }
 
-async function generateLlmsTxt({ config, pagesData, outDir, version = null, buildOptions = null }) {
+async function generateLlmsTxt({ config, pagesData, outDir, version = null, buildOptions = null, changesMd = false }) {
   const includeLlms = !buildOptions || buildOptions.llmsTxt !== false;
   const includeSearch = !buildOptions || buildOptions.searchIndex !== false;
   if (!includeLlms && !includeSearch) return;
@@ -1015,7 +1072,7 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
   let cacheKey = null;
   if (buildOptions?.incremental && Object.values(pagesData).every(page => typeof page.outputMarkdown === 'string')) {
     const inputs = Object.entries(pagesData).map(([id, page]) => [id, page.meta, page.outputMarkdown]);
-    cacheKey = contentHash(serialize([await getGeneratorFingerprint(), config, version, includeLlms, includeSearch, inputs]));
+    cacheKey = contentHash(serialize([await getGeneratorFingerprint(), config, version, includeLlms, includeSearch, changesMd, inputs]));
     const cached = await readGeneratorCache(cacheKey);
     if (cached !== null) {
       let outputs;
@@ -1024,7 +1081,7 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
       }
-      const expected = [...(includeLlms ? ['llms.txt', 'llms-full.txt'] : []), ...(includeSearch ? ['search-index.json'] : [])];
+      const expected = [...(includeLlms ? ['llms.txt', 'llms-full.txt', 'sitemap.md'] : []), ...(includeSearch ? ['search-index.json'] : [])];
       if (outputs && typeof outputs === 'object' && !Array.isArray(outputs)
         && Object.keys(outputs).length === expected.length
         && expected.every(file => typeof outputs[file] === 'string')) {
@@ -1088,7 +1145,35 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
       }
       lines.push('');
     }
+    lines.push('## Optional', '');
+    lines.push(`- [Site map](${getMarkdownUrl(config, 'sitemap', version)})`);
+    if (changesMd) lines.push(`- [Recent changes](${getMarkdownUrl(config, 'changes', version)})`);
+    lines.push(`- [Full documentation](${getLlmsTxtUrl(config, version).replace(/llms\.txt$/, 'llms-full.txt')})`);
+    lines.push('');
     outputs['llms.txt'] = lines.join('\n');
+
+    // ── sitemap.md: the navigation tree (tabs, groups, nested groups) as Markdown ──
+    const map = [`# ${siteTitle} site map`];
+    let curTab; let curGroup; let curSub = [];
+    const seen = new Set();
+    for (const entry of walkPages(config)) {
+      if (!pagesData[entry.id] || excluded.has(entry.id) || seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      const tabKey = entry.tab || '';
+      if (tabKey !== curTab && entry.tabLabel) map.push('', `## ${entry.tabLabel}`);
+      if (tabKey !== curTab || entry.groupIndex !== curGroup) {
+        curTab = tabKey; curGroup = entry.groupIndex; curSub = [];
+        map.push('', `${entry.tabLabel ? '###' : '##'} ${entry.group || 'Pages'}`, '');
+      }
+      const sub = (entry.groupPath || []).slice(1);
+      let common = 0;
+      while (common < curSub.length && common < sub.length && curSub[common] === sub[common]) common++;
+      for (let k = common; k < sub.length; k++) map.push(`${'  '.repeat(k)}- **${sub[k]}**`);
+      curSub = sub;
+      const { meta } = pagesData[entry.id];
+      map.push(`${'  '.repeat(sub.length)}- [${meta.title || toLabel(entry.id)}](${getMarkdownUrl(config, entry.id, version)})`);
+    }
+    outputs['sitemap.md'] = map.join('\n') + '\n';
   }
 
   const fullParts = includeLlms ? [
@@ -1140,9 +1225,30 @@ async function generateLlmsTxt({ config, pagesData, outDir, version = null, buil
 
   const count = Object.keys(pagesData).length;
   const parts = [];
-  if (includeLlms) parts.push('llms.txt', 'llms-full.txt');
+  if (includeLlms) parts.push('llms.txt', 'llms-full.txt', 'sitemap.md');
   if (includeSearch) parts.push('search-index.json');
   console.log(`  ${pc.green('✓')} Generated ${parts.join(' + ')} (${count} page${count !== 1 ? 's' : ''} indexed)`);
+}
+
+async function generateChangesMd({ config, pagesData, outDir, version = null, lastmods = {}, incremental = false }) {
+  const excluded = indexExcludedIds(config, pagesData);
+  const entries = [];
+  for (const entry of walkPages(config)) {
+    if (!pagesData[entry.id] || excluded.has(entry.id) || entries.some(e => e.id === entry.id)) continue;
+    entries.push({ id: entry.id, date: lastmods[entry.id] || '' });
+  }
+  // Array.prototype.sort is stable, so equal dates keep navigation order.
+  entries.sort((a, b) => b.date.localeCompare(a.date));
+  const lines = [
+    `# Recent changes: ${config.name || 'Documentation'}`,
+    '',
+    '> Pages sorted by last-modified date (from git history), newest first. Agents can use this to refresh cached pages.',
+    '',
+    ...entries.map(({ id, date }) => `- ${date} [${pagesData[id].meta.title || toLabel(id)}](${getMarkdownUrl(config, id, version)})`),
+    '',
+  ];
+  await writeFileIfChanged(path.join(outDir, 'changes.md'), lines.join('\n'), incremental);
+  console.log(`  ${pc.green('✓')} Generated changes.md`);
 }
 
 async function generateRootLlmsIndex({ config, versionConfig, outDir, incremental = false }) {
@@ -1165,31 +1271,18 @@ async function generateRootLlmsIndex({ config, versionConfig, outDir, incrementa
   console.log(`  ${pc.green('✓')} Generated root llms.txt (version index)`);
 }
 
+const ROBOTS_AGENTS = ['*', 'GPTBot', 'ChatGPT-User', 'OAI-SearchBot', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
+
 async function generateRobotsTxt({ config, outDir, versionConfig = null, buildOptions = null }) {
   if (buildOptions && !buildOptions.sitemap) return;
   const baseUrl = (config.url || '').replace(/\/$/, '') + normalizeBasePath(config.basePath);
-  const lines = [
-    'User-agent: *',
-    'Allow: /',
-    '',
-    'User-agent: GPTBot',
-    'Allow: /',
-    '',
-    'User-agent: Google-Extended',
-    'Allow: /',
-    '',
-    'User-agent: Claude-Web',
-    'Allow: /',
-    '',
-    'User-agent: OAI-SearchBot',
-    'Allow: /',
-    '',
-    'User-agent: PerplexityBot',
-    'Allow: /',
-    '',
-    'User-agent: Applebot-Extended',
-    'Allow: /',
-  ];
+  const signal = contentSignalValue(config);
+  const lines = [];
+  ROBOTS_AGENTS.forEach((agent, i) => {
+    if (i > 0) lines.push('');
+    lines.push(`User-agent: ${agent}`, 'Allow: /');
+    if (signal) lines.push(`Content-Signal: ${signal}`);
+  });
 
   if (baseUrl) {
     lines.push('');
@@ -1270,7 +1363,7 @@ async function refreshProjectMiddleware(cwd, middleware) {
   } catch { /* not present: leave the source tree alone */ }
 }
 
-async function generateMarkdownMiddleware({ pageIds, outDir, cwd, versionConfig = null, basePath = '', incremental = false }) {
+async function generateMarkdownMiddleware({ pageIds, outDir, cwd, versionConfig = null, basePath = '', incremental = false, config = {}, llmsTxt = true }) {
   const mdPaths = new Set();
   const versions = versionConfig ? versionConfig.list.map(v => v.version) : [];
 
@@ -1312,7 +1405,12 @@ export default async function middleware(request, context) {
     if (res.ok) {
       return new Response(res.body, {
         status: 200,
-        headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Vary': 'Accept' },
+        headers: {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Vary': 'Accept',
+          'X-Robots-Tag': 'noindex',
+          'Link': '<' + url.origin + pathname + '>; rel="canonical"',
+        },
       });
     }
   }
@@ -1327,12 +1425,24 @@ export function onRequest(context) {
 `;
 
   const sourcePrefix = basePath || '';
+  // Agent discovery headers for every response: llms.txt pointer and Content-Signal.
+  const discovery = [];
+  if (llmsTxt) discovery.push(['Link', `<${sourcePrefix}/llms.txt>; rel="describedby llms-txt"; type="text/plain"`]);
+  const signal = contentSignalValue(config);
+  if (signal) discovery.push(['Content-Signal', signal]);
   const vercelConfig = {
     headers: [
       {
         source: `${sourcePrefix}/(.*)\\.md`,
-        headers: [{ key: 'Content-Type', value: 'text/markdown; charset=utf-8' }],
+        headers: [
+          { key: 'Content-Type', value: 'text/markdown; charset=utf-8' },
+          { key: 'X-Robots-Tag', value: 'noindex' },
+        ],
       },
+      ...(discovery.length ? [{
+        source: `${sourcePrefix}/(.*)`,
+        headers: discovery.map(([key, value]) => ({ key, value })),
+      }] : []),
     ],
     // Pretty URLs (/guide/setup -> guide/setup.html). Accept: text/markdown is handled by
     // the root middleware.js from \`docslit deploy --vercel\`: a vercel.json rewrite never
@@ -1341,7 +1451,8 @@ export function onRequest(context) {
     trailingSlash: false,
   };
 
-  const headersFile = '/*.md\n  Content-Type: text/markdown; charset=utf-8\n';
+  let headersFile = '/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: noindex\n';
+  if (discovery.length) headersFile += `\n/*\n${discovery.map(([key, value]) => `  ${key}: ${value}\n`).join('')}`;
 
   await Promise.all([
     writeFileIfChanged(path.join(outDir, '_middleware.js'), middleware, incremental),
@@ -1354,8 +1465,8 @@ export function onRequest(context) {
   console.log(`  ${pc.green('✓')} Generated _middleware.js, functions/_middleware.js + _headers + vercel.json (content negotiation for ${mdPaths.size} pages)`);
 }
 
-async function generateAgentJson({ config, pageIds, pagesData = null, outDir, versionConfig = null, buildOptions = {} }) {
-  const baseUrl = (config.url || '').replace(/\/$/, '');
+async function generateAgentJson({ config, pageIds, pagesData = null, outDir, versionConfig = null, buildOptions = {}, changesMd = false }) {
+  const baseUrl = getAgentBaseUrl(config);
   const defaultVersion = versionConfig?.default || null;
   const versionPrefix = getVersionPathPrefix(defaultVersion);
   const llmsFullPath = `${versionPrefix}/llms-full.txt`.replace(/^\/\//, '/');
@@ -1367,11 +1478,13 @@ async function generateAgentJson({ config, pageIds, pagesData = null, outDir, ve
     docs: {
       ...(buildOptions.llmsTxt ? {
         llms_txt: getLlmsTxtUrl(config, versionConfig ? null : defaultVersion),
-        llms_full_txt: baseUrl ? `${baseUrl}${llmsFullPath}` : llmsFullPath,
+        llms_full_txt: `${baseUrl}${llmsFullPath}`,
+        sitemap_md: getMarkdownUrl(config, 'sitemap', defaultVersion),
+        ...(changesMd ? { changes_md: getMarkdownUrl(config, 'changes', defaultVersion) } : {}),
       } : {}),
-      ...(buildOptions.searchIndex ? { search_index: baseUrl ? `${baseUrl}${searchIndexPath}` : searchIndexPath } : {}),
+      ...(buildOptions.searchIndex ? { search_index: `${baseUrl}${searchIndexPath}` } : {}),
       markdown_pattern: versionConfig
-        ? (baseUrl ? `${baseUrl}/{version}/{slug}.md` : '/{version}/{slug}.md')
+        ? `${baseUrl}/{version}/{slug}.md`
         : buildMarkdownPattern(config),
     },
     content_negotiation: {
@@ -1801,7 +1914,7 @@ async function buildLocalePages({ config, cwd, outDir, locale, i18n, siteTheme, 
 
     const isApiPage = id.startsWith('api/') || meta.layout === 'api';
     localePagesData[id] = { meta, html, isApiPage };
-    localeParsed.push({ id, meta, html, isApiPage, preprocessedMarkdown, untranslated });
+    localeParsed.push({ id, meta, html, isApiPage, preprocessedMarkdown, untranslated, sourcePath: mdPath });
   }));
 
   const localeTitleMap = buildTitleMap(localePagesData);
@@ -1829,9 +1942,11 @@ async function buildLocalePages({ config, cwd, outDir, locale, i18n, siteTheme, 
   );
   for (const id of Object.keys(localePagesData)) if (id !== 'index') outputTracker.add(path.join(localeOutDir, `${id}.html`));
 
-  for (const { id, preprocessedMarkdown, untranslated } of localeParsed) {
+  const mdDateCache = {};
+  for (const { id, meta, preprocessedMarkdown, untranslated, sourcePath } of localeParsed) {
     const destMd = path.join(localeOutDir, `${id}.md`);
-    await writePageMarkdown(destMd, preprocessedMarkdown, config, id, null, buildOptions.llmsTxt, incremental);
+    await writePageMarkdown(destMd, preprocessedMarkdown, config, id, null, buildOptions.llmsTxt, incremental,
+      await buildAgentFrontmatter({ config, id, meta, locale, untranslated, sourcePath: path.relative(cwd, sourcePath), cwd, cache: mdDateCache }));
     outputTracker.add(destMd);
     if (!untranslated) built++;
   }

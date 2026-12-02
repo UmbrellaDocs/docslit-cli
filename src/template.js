@@ -300,6 +300,7 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
     seoTags += `\n  <link rel="canonical" href="${escHtml(canonicalUrl)}">`;
     seoTags += `\n  <meta property="og:url" content="${escHtml(canonicalUrl)}">`;
   }
+  seoTags += `\n  <link rel="alternate" type="text/markdown" href="${escHtml(`${pathPrefix}/${id}.md`)}">`;
   seoTags += `\n  <meta property="og:type" content="article">`;
   seoTags += `\n  <meta property="og:title" content="${escHtml(pageTitle)}">`;
   seoTags += `\n  <meta property="og:site_name" content="${escHtml(siteTitle)}">`;
