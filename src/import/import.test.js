@@ -56,7 +56,10 @@ describe('end-to-end: fixtures import cleanly', () => {
     expect(cfg.tabs[0].sidebar[1].pages[1]).toMatchObject({ group: 'Advanced', collapsed: true });
     expect(cfg.anchors).toEqual([{ label: 'Community', href: 'https://orbit.example.com/community', icon: 'discord' }]);
     expect(cfg.logo).toMatchObject({ light: 'logo/light.svg', dark: 'logo/dark.svg', href: 'https://orbit.example.com' });
-    expect(cfg.redirects).toEqual({ '/start': '/quickstart' });
+    expect(cfg.redirects).toEqual([
+      { source: '/start', destination: '/quickstart' },
+      { source: '/old/:slug*', destination: '/guides/:slug*' },
+    ]);
     expect(cfg.contextual).toEqual(['copy', 'chatgpt', 'claude']);
     expect(cfg.analytics).toMatchObject({ provider: 'ga4', measurementId: 'G-TEST12345' });
     expect(cfg.announcement.message).toMatch(/Orbit 2.0/);
@@ -77,7 +80,7 @@ describe('end-to-end: fixtures import cleanly', () => {
 
   it('mintlify: MIGRATION report lists exactly the expected manual items', () => {
     const r = reports.mintlify;
-    expect(codes(r)).toEqual(['integration-unsupported', 'mintlify-panel', 'redirect-wildcard', 'unknown-component', 'unknown-component']);
+    expect(codes(r)).toEqual(['integration-unsupported', 'mintlify-panel', 'unknown-component', 'unknown-component']);
     expect(r.items.filter((i) => i.code === 'unknown-component').map((i) => `${i.file}:${i.line}`).sort()).toEqual(['components/layout.mdx:31', 'installation.mdx:30']);
     expect(r.counts.error).toBe(2);
     expect(r.summary.pages).toBe(11);
@@ -103,7 +106,8 @@ describe('end-to-end: fixtures import cleanly', () => {
     expect(cfg.url).toBe('https://docs.tidepool.example.com');
     expect(cfg.navbar.links.map((l) => l.type || 'link')).toEqual(['link', 'github', 'dropdown', 'filled']);
     expect(cfg.layout).toMatchObject({ pageWidth: 1376, hideFeedback: true });
-    expect(cfg.redirects['/old-start']).toBe('/guides/getting-started');
+    expect(cfg.redirects).toContainEqual({ source: '/old-start', destination: '/guides/getting-started' });
+    expect(cfg.redirects).toContainEqual({ source: '/legacy/:slug*', destination: '/guides/:slug*' });
     expect(cfg.theme.dark.accent).toBe('#22D3EE');
     expect(await fs.pathExists(path.join(out, 'docs/live-streams.md'))).toBe(true);
     expect(await fs.pathExists(path.join(out, 'docs/api/list-streams.md'))).toBe(true);
@@ -115,7 +119,7 @@ describe('end-to-end: fixtures import cleanly', () => {
     expect(await fs.pathExists(path.join(out, 'snippets/hello.js'))).toBe(true);
     const start = await fs.readFile(path.join(out, 'docs/guides/getting-started/quickstart.md'), 'utf8');
     expect(start).toContain('```typescript title="main.ts"\n');
-    expect(codes(reports.fern)).toEqual(['fern-api-snippet', 'fern-api-snippet', 'fern-codeblock-links', 'fern-runnable-endpoint', 'integration-unsupported', 'redirect-wildcard', 'unknown-component']);
+    expect(codes(reports.fern)).toEqual(['fern-api-snippet', 'fern-api-snippet', 'fern-codeblock-links', 'fern-runnable-endpoint', 'integration-unsupported', 'unknown-component']);
   });
 
   it('gitbook: SUMMARY.md becomes the sidebar and block tags convert', async () => {

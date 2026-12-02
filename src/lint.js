@@ -420,7 +420,7 @@ async function discover(dir, config) {
       if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
       const full = path.join(d, e.name);
       if (e.isDirectory()) await walk(full);
-      else if (/\.(md|mdx)$/.test(e.name)) out.push(full);
+      else if (/\.(md|mdx)$/.test(e.name) && !e.name.endsWith('.agent.md')) out.push(full);
     }
   }
   for (const r of roots) if (await fs.pathExists(r)) await walk(r);

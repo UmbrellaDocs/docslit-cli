@@ -134,8 +134,8 @@ export async function convertMintlify(imp, { file, cfg, legacy }, opts = {}) {
   if (Array.isArray(reds) && reds.length) {
     for (const r of reds) {
       if (!r.source || !r.destination) continue;
-      if (/[:*]/.test(r.source)) { rep('warning', 'redirect-wildcard', `Redirect "${r.source}" -> "${r.destination}" uses a wildcard/pattern, which DocsLit redirects do not support.`, { action: 'Skipped.', fix: 'Add one explicit entry per path under "redirects" in docslit.json.' }); R.unmapKey(`${file} redirects[${r.source}]`, 'wildcard'); continue; }
-      imp.redirects[r.source.startsWith('/') ? r.source : '/' + r.source] = r.destination.startsWith('http') ? r.destination : (r.destination.startsWith('/') ? r.destination : '/' + r.destination);
+      const dest = r.destination.startsWith('http') ? r.destination : (r.destination.startsWith('/') ? r.destination : '/' + r.destination);
+      if (!imp.addRedirect(r.source.startsWith('/') ? r.source : '/' + r.source, dest, r.permanent !== false)) R.unmapKey(`${file} redirects[${r.source}]`, 'invalid');
     }
     mapped('redirects', 'redirects');
   }

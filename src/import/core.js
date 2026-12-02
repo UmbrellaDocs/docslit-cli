@@ -8,6 +8,7 @@ import { rewriteMdxTags } from '../mdx-bridge.js';
 import { convertFrontmatter } from './frontmatter.js';
 import { componentFromEstree } from './custom.js';
 import { Reporter } from './report.js';
+import { parseRedirectPattern } from '../redirects.js';
 import { gitbookPreprocess } from './gitbook.js';
 import { attrString, isExpr, isJsx } from './jsx.js';
 import { convertPymdown, rewriteLinks, MATERIAL_COMPAT_CSS } from './pymdown.js';
@@ -36,12 +37,25 @@ export class Importer {
     this.outFiles = new Map();     // outRel -> string | Buffer
     this.reusables = new Map();    // srcRel -> outName (relative to _reusables, with .md)
     this.attributes = {};          // global {{VARS}}
-    this.redirects = {};
+    this.redirects = {};           // exact, permanent: object form of config.redirects
+    this.redirectRules = [];       // patterns and temporary redirects: array form ({ source, destination, permanent })
     this.pageAppend = new Map();   // slug -> Markdown appended to the converted page (generated listings)
     this.stats = { pages: 0, pagesFailed: 0, snippets: 0 };
     this.moduleCache = new Map();
     this.openapiSpecs = [];
     this.lenient = false; // single-snippet mode: never touch the disk for links/assets
+  }
+
+  /** Register a redirect. Exact permanent rules use the object form; patterns and temporary ones the array form. */
+  addRedirect(source, destination, permanent = true) {
+    const parsed = parseRedirectPattern(source, destination);
+    if (!parsed.ok) {
+      this.report('warning', 'redirect-invalid', `Redirect "${source}" -> "${destination}" is not valid in DocsLit: ${parsed.error}.`, { action: 'Skipped.', fix: 'Add an explicit entry per path under "redirects" in docslit.json.' });
+      return false;
+    }
+    if (parsed.exact && permanent) this.redirects[source] = destination;
+    else this.redirectRules.push({ source, destination, ...(permanent ? {} : { permanent: false }) });
+    return true;
   }
 
   report(sev, code, msg, extra) { this.reporter.add(sev, code, msg, extra); }

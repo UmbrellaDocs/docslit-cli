@@ -278,7 +278,11 @@ export async function runImport(options) {
 
   // ── global variables / redirects ──
   if (Object.keys(imp.attributes).length) config.attributes = { ...(config.attributes || {}), ...imp.attributes };
-  if (Object.keys(imp.redirects).length) config.redirects = { ...(config.redirects || {}), ...imp.redirects };
+  if (imp.redirectRules.length) {
+    // Patterns and temporary redirects need the array form; exact ones are carried over as rules.
+    const exact = Object.entries({ ...(config.redirects || {}), ...imp.redirects }).map(([source, destination]) => ({ source, destination }));
+    config.redirects = [...exact, ...imp.redirectRules];
+  } else if (Object.keys(imp.redirects).length) config.redirects = { ...(config.redirects || {}), ...imp.redirects };
   if (!config.sidebar && !config.tabs) config.sidebar = 'auto';
   const finalConfig = {};
   for (const k of KEY_ORDER) if (config[k] !== undefined) finalConfig[k] = config[k];

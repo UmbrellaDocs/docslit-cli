@@ -180,7 +180,9 @@ export async function getChangedDocs(defaultBranch, versionBranch, dir) {
         const oidA = entryA ? await entryA.oid() : null;
         const oidB = entryB ? await entryB.oid() : null;
         if (oidA !== oidB) {
-          changed.push(filepath.replace(/^docs\//, '').replace(/\.md$/, ''));
+          // docs/<id>.agent.md is a rendition of page <id>
+          const id = filepath.replace(/^docs\//, '').replace(/\.md$/, '').replace(/\.agent$/, '');
+          if (!changed.includes(id)) changed.push(id);
         }
       },
     });

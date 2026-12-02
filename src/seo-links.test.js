@@ -9,6 +9,7 @@ import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
+import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import git from 'isomorphic-git';
 import * as yaml from 'js-yaml';
@@ -430,5 +431,128 @@ describe('sitemap.md and changes.md', () => {
     const agent = await fs.readJson(path.join(dist, '.well-known/agent.json'));
     expect(agent.docs.sitemap_md).toBe('/docs/sitemap.md');
     expect(agent.docs.changes_md).toBeUndefined();
+  }, 180000);
+});
+
+describe('agent renditions (<id>.agent.md)', () => {
+  const dirs = [];
+  const make = async (agentBody, { locales = false } = {}) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'docslit-agentmd-'));
+    dirs.push(dir);
+    await fs.outputFile(path.join(dir, 'docs/a.md'), '---\ntitle: Page A\n---\n\n# Page A\n\nHuman uniquehumantext here.\n');
+    await fs.outputFile(path.join(dir, 'docs/a.agent.md'), agentBody);
+    await fs.outputJson(path.join(dir, 'docslit.json'), {
+      name: 'Agent', sidebar: [{ group: 'Start', pages: ['a'] }],
+      ...(locales ? { i18n: { defaultLocale: 'en', locales: ['en', 'fr'] } } : {}),
+    });
+    if (locales) {
+      await fs.outputFile(path.join(dir, 'docs.fr/a.md'), '---\ntitle: Page A fr\n---\n\n# Page A fr\n\nFrench uniquehumantext.\n');
+      await fs.outputFile(path.join(dir, 'docs.fr/a.agent.md'), 'Locale agentonlytext {{VAR}}\n');
+    }
+    const res = await build(dir);
+    return { dir, dist: path.join(dir, 'dist'), res };
+  };
+  afterAll(() => Promise.all(dirs.map((d) => fs.remove(d))));
+
+  it('replaces the agent copy and llms-full.txt but keeps the HTML page and search index human', async () => {
+    const { dist } = await make('---\ntitle: ignored\n---\nAgent agentonlytext {{VAR}} <wc-callout>raw</wc-callout>\n');
+    const md = await fs.readFile(path.join(dist, 'a.md'), 'utf8');
+    expect(md).toContain('Agent agentonlytext {{VAR}} <wc-callout>raw</wc-callout>');
+    expect(md).not.toContain('uniquehumantext');
+    expect(md).not.toContain('title: ignored');
+    expect(md).toContain('title: Page A');
+    expect(await fs.readFile(path.join(dist, 'a.html'), 'utf8')).not.toContain('agentonlytext');
+    const index = await fs.readFile(path.join(dist, 'search-index.json'), 'utf8');
+    expect(index).toContain('uniquehumantext');
+    expect(index).not.toContain('agentonlytext');
+    expect(index).not.toContain('For AI agents');
+    expect(md).toContain('For AI agents');
+    const full = await fs.readFile(path.join(dist, 'llms-full.txt'), 'utf8');
+    expect(full).toContain('agentonlytext');
+    expect(full).not.toContain('uniquehumantext');
+    expect(await fs.pathExists(path.join(dist, 'a.agent.md'))).toBe(false);
+    expect(await fs.pathExists(path.join(dist, 'a.agent.html'))).toBe(false);
+  }, 180000);
+
+  it('uses the locale rendition for translated pages', async () => {
+    const { dist } = await make('Default agentonlytext\n', { locales: true });
+    const fr = await fs.readFile(path.join(dist, 'fr/a.md'), 'utf8');
+    expect(fr).toContain('Locale agentonlytext {{VAR}}');
+    expect(fr).not.toContain('uniquehumantext');
+  }, 180000);
+
+  it('ignores a rendition over 1 MiB with a warning', async () => {
+    const { dist, res } = await make('x'.repeat(1024 * 1024 + 1));
+    expect(res.stdout).toContain('Agent rendition is over 1 MiB');
+    const md = await fs.readFile(path.join(dist, 'a.md'), 'utf8');
+    expect(md).toContain('uniquehumantext');
+  }, 180000);
+});
+
+describe('agent skills output', () => {
+  const dirs = [];
+  const SKILL = '---\nname: deploy-app\ndescription: Deploys the app.\n---\n\n# Deploy\r\nBytes stay exact.\n';
+  const make = async (config, withSkill) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'docslit-skills-build-'));
+    dirs.push(dir);
+    await fs.outputFile(path.join(dir, 'docs/a.md'), '---\ntitle: A\n---\n\n# A\n');
+    if (withSkill) await fs.outputFile(path.join(dir, 'skills/deploy-app/SKILL.md'), SKILL);
+    await fs.outputJson(path.join(dir, 'docslit.json'), { name: 'My Docs', url: 'https://example.com', basePath: '/docs', sidebar: [{ group: 'G', pages: ['a'] }], ...config });
+    await build(dir);
+    return path.join(dir, 'dist');
+  };
+  afterAll(() => Promise.all(dirs.map((d) => fs.remove(d))));
+
+  it('publishes authored skills with both indexes, discovery links and .nojekyll', async () => {
+    const dist = await make({}, true);
+    const sha = createHash('sha256').update(SKILL).digest('hex');
+    const idx = await fs.readJson(path.join(dist, '.well-known/agent-skills/index.json'));
+    expect(idx).toEqual({
+      $schema: 'https://schemas.agentskills.io/discovery/0.2.0/schema.json',
+      skills: [{ name: 'deploy-app', type: 'skill-md', description: 'Deploys the app.', url: 'https://example.com/docs/.well-known/agent-skills/deploy-app/SKILL.md', digest: `sha256:${sha}` }],
+    });
+    expect(await fs.readJson(path.join(dist, '.well-known/skills/index.json'))).toEqual({
+      skills: [{ name: 'deploy-app', description: 'Deploys the app.', files: ['SKILL.md'] }],
+    });
+    for (const p of ['.well-known/agent-skills/deploy-app/SKILL.md', '.well-known/skills/deploy-app/SKILL.md']) {
+      expect((await fs.readFile(path.join(dist, p))).equals(Buffer.from(SKILL))).toBe(true);
+    }
+    const skillMd = await fs.readFile(path.join(dist, 'skill.md'), 'utf8');
+    expect(skillMd).toContain('name: my-docs');
+    expect(skillMd).toContain('Read and search the My Docs documentation.');
+    expect(skillMd).toContain('https://example.com/docs/llms.txt');
+    expect(skillMd).toContain('https://example.com/docs/changes.md');
+    expect(skillMd).toContain('npx -y docslit mcp https://example.com/docs');
+    expect(skillMd).toContain('deploy-app/SKILL.md');
+    expect(skillMd).toContain('npx skills add https://example.com/docs');
+    expect(await fs.pathExists(path.join(dist, '.well-known/agent-skills/my-docs'))).toBe(false);
+    expect(await fs.pathExists(path.join(dist, '.nojekyll'))).toBe(true);
+    const agent = await fs.readJson(path.join(dist, '.well-known/agent.json'));
+    expect(agent.docs.skills_index).toBe('https://example.com/docs/.well-known/agent-skills/index.json');
+    expect(agent.docs.skill_md).toBe('https://example.com/docs/skill.md');
+    expect(await fs.readFile(path.join(dist, 'llms.txt'), 'utf8')).toContain('- [Agent skill](https://example.com/docs/skill.md)');
+    expect(await fs.readFile(path.join(dist, '_headers'), 'utf8')).toContain(
+      '  Link: </docs/llms.txt>; rel="describedby llms-txt"; type="text/plain", </docs/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n');
+    const vj = await fs.readJson(path.join(dist, 'vercel.json'));
+    expect(vj.headers.at(-1).headers[0].value).toContain('rel="agent-skills"');
+  }, 180000);
+
+  it('lists the generated site skill when the project has none', async () => {
+    const dist = await make({}, false);
+    const idx = await fs.readJson(path.join(dist, '.well-known/agent-skills/index.json'));
+    expect(idx.skills.map((s) => s.name)).toEqual(['my-docs']);
+    const served = await fs.readFile(path.join(dist, '.well-known/agent-skills/my-docs/SKILL.md'));
+    expect(served.equals(await fs.readFile(path.join(dist, 'skill.md')))).toBe(true);
+    expect(idx.skills[0].digest).toBe('sha256:' + createHash('sha256').update(served).digest('hex'));
+    expect((await fs.readFile(path.join(dist, '.well-known/skills/my-docs/SKILL.md'))).equals(served)).toBe(true);
+  }, 180000);
+
+  it('writes nothing with agents.skills: false', async () => {
+    const dist = await make({ agents: { skills: false } }, true);
+    for (const p of ['skill.md', '.nojekyll', '.well-known/agent-skills', '.well-known/skills']) {
+      expect(await fs.pathExists(path.join(dist, p))).toBe(false);
+    }
+    expect(await fs.readFile(path.join(dist, 'llms.txt'), 'utf8')).not.toContain('Agent skill');
+    expect(await fs.readFile(path.join(dist, '_headers'), 'utf8')).not.toContain('agent-skills');
   }, 180000);
 });

@@ -256,6 +256,10 @@
           "type": "boolean",
           "description": "Add title, description, url, updated (from git) and tokens to the frontmatter of each generated .md copy (off by default)."
         },
+        "skills": {
+          "type": "boolean",
+          "description": "Publish the project's skills/<name>/SKILL.md files and a generated skill.md for agents (.well-known/agent-skills). On by default; set to false to disable."
+        },
         "contentSignals": {
           "type": "object",
           "description": "Content-Signal preferences written to robots.txt for every crawler. Omitted keys are left out of the signal.",
@@ -709,11 +713,39 @@
       "additionalProperties": true
     },
     "redirects": {
-      "type": "object",
-      "description": "Site-level redirects: old path -> new path or absolute URL. Emitted as meta-refresh stubs plus _redirects and vercel.json entries.",
-      "additionalProperties": {
-        "type": "string"
-      }
+      "description": "Site-level redirects. Either an object (old path -> new path or absolute URL, always permanent) or an array of rules with optional :name, :name* and * patterns. Exact rules are emitted as meta-refresh stubs plus _redirects and vercel.json entries; pattern rules only as _redirects and vercel.json entries (Netlify, Cloudflare Pages, Vercel).",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Old path -> new path or absolute URL. Always permanent (301).",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "array",
+          "description": "Redirect rules. Patterns: \":name\" matches one segment; \":name*\" or \"*\" matches the rest of the path and must be the final segment.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "Old path, for example \"/old\" or \"/old/:slug*\"."
+              },
+              "destination": {
+                "type": "string",
+                "description": "New path or absolute URL. May reference captures from the source (\":name\", \":name*\", \"*\" or \":splat\")."
+              },
+              "permanent": {
+                "type": "boolean",
+                "description": "Permanent (301) when true, temporary (302) when false. Defaults to true."
+              }
+            },
+            "required": ["source", "destination"],
+            "additionalProperties": false
+          }
+        }
+      ]
     },
     "attributes": {
       "type": "object",

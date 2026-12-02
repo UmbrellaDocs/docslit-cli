@@ -142,7 +142,7 @@ async function scanDir(source, relDir, ctx) {
       });
       return;
     }
-    if (!e.name.endsWith('.md')) return;
+    if (!e.name.endsWith('.md') || e.name.endsWith('.agent.md')) return;
     const base = e.name.slice(0, -3);
     const id = join(base);
     if (ctx.exclude.has(id)) return;
@@ -282,7 +282,7 @@ async function listMarkdown(source, relDir = '', out = []) {
     if (e.name.startsWith('_') || e.name.startsWith('.') || e.name === 'node_modules') continue;
     const rel = relDir ? `${relDir}/${e.name}` : e.name;
     if (e.isDir) await listMarkdown(source, rel, out);
-    else if (e.name.endsWith('.md')) out.push(rel.slice(0, -3));
+    else if (e.name.endsWith('.md') && !e.name.endsWith('.agent.md')) out.push(rel.slice(0, -3));
   }
   return out;
 }
