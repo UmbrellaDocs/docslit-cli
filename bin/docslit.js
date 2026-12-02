@@ -45,13 +45,35 @@ if (command === 'init') {
 } else if (command === 'new') {
   const { newPage } = await import('../src/new-page.js');
   await newPage(args.slice(1));
+} else if (command === 'check') {
+  if (args[1] === 'a11y') {
+    const { checkA11y } = await import('../src/check-a11y.js');
+    await checkA11y(args.slice(2));
+  } else {
+    console.error(`  Unknown check subcommand: ${args[1] || '(none)'}\n`);
+    console.log(renderCommandHelp('check'));
+    process.exit(1);
+  }
 } else if (command === 'deploy') {
   const { deploy } = await import('../src/deploy.js');
   await deploy(args.slice(1));
 } else if (command === 'dev') {
   const port = getFlag(args, '--port') || 3000;
   const { dev } = await import('../src/dev.js');
+  let compat = null;
+  if (!args.includes('--no-compat')) {
+    const { prepareCompatProject } = await import('../src/compat.js');
+    compat = await prepareCompatProject(process.cwd());
+    if (compat) {
+      console.log(`  Mintlify project detected (${compat.report.why}): serving through compatibility mode. Run docslit import to convert it permanently.`);
+      process.chdir(compat.dir);
+    }
+  }
   await dev({ port: Number(port), themePicker: args.includes('--theme-picker') });
+  if (compat) {
+    const { watchCompatProject } = await import('../src/compat.js');
+    await watchCompatProject(compat);
+  }
 } else if (command === 'build') {
   const out = getFlag(args, '--out') || 'dist';
   const offline = args.includes('--offline');
@@ -69,8 +91,19 @@ if (command === 'init') {
   const profile = args.includes('--profile');
   const verbose = args.includes('--verbose');
   const { build } = await import('../src/build.js');
+  let outPath = out;
+  const displayCwd = process.cwd();
+  if (!args.includes('--no-compat')) {
+    const { prepareCompatProject } = await import('../src/compat.js');
+    const compat = await prepareCompatProject(process.cwd());
+    if (compat) {
+      console.log(`  Mintlify project detected (${compat.report.why}): building through compatibility mode. Run docslit import to convert it permanently.`);
+      outPath = path.resolve(process.cwd(), out);
+      process.chdir(compat.dir);
+    }
+  }
   await build({
-    out, offline, minify, pdf, noPdf, pdfDir,
+    out: outPath, displayCwd, offline, minify, pdf, noPdf, pdfDir,
     incremental, ogImages, noOgImages, noSearchIndex, noLlmsTxt, noMcp, noSitemap, profile, verbose,
   });
 } else if (command === 'cache') {

@@ -88,6 +88,15 @@ describe('Vercel middleware.js', () => {
     expect(await (await mw.default(req('/docs', 'text/markdown'))).text()).toBe('# Intro\n');
   });
 
+  it('marks negotiated Markdown noindex and points its canonical at the HTML page', async () => {
+    stubFetch();
+    const res = await mw.default(req('/docs/faq', 'text/markdown'));
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
+    expect(res.headers.get('link')).toBe('<https://docs.example.com/docs/faq>; rel="canonical"');
+    const root = await mw.default(req('/docs/', 'text/markdown'));
+    expect(root.headers.get('link')).toBe('<https://docs.example.com/docs/overview/introduction>; rel="canonical"');
+  });
+
   it('falls through for browsers and for pages without Markdown', async () => {
     const calls = stubFetch();
     expect(await mw.default(req('/docs/faq', 'text/html,*/*;q=0.8'))).toBeUndefined();
@@ -145,6 +154,47 @@ describe('build + deploy --vercel', () => {
     expect(vj.cleanUrls).toBe(true);
     expect(vj.rewrites).toBeUndefined();
     expect(vj.headers[0].source).toBe('/docs/(.*)\\.md');
+    expect(vj.headers[0].headers).toContainEqual({ key: 'X-Robots-Tag', value: 'noindex' });
+    expect(vj.headers[1]).toEqual({
+      source: '/docs/(.*)',
+      headers: [{ key: 'Link', value: '</docs/llms.txt>; rel="describedby llms-txt"; type="text/plain", </docs/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"' }],
+    });
+  });
+
+  it('the root vercel.json from deploy --vercel carries the same headers as dist/vercel.json', async () => {
+    const res = await run(['deploy', '--vercel'], dir);
+    expect(res.code).toBe(0);
+    const root = await fs.readJson(path.join(dir, 'vercel.json'));
+    const built = await fs.readJson(path.join(dir, 'dist/vercel.json'));
+    expect(root.outputDirectory).toBe('dist');
+    expect(root.headers).toEqual(built.headers);
+  });
+
+  it('dist/_headers marks .md noindex and advertises llms.txt on every response', async () => {
+    const headers = await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8');
+    expect(headers).toBe('/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: noindex\n'
+      + '\n/*\n  Link: </docs/llms.txt>; rel="describedby llms-txt"; type="text/plain", </docs/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n');
+  });
+
+  it('the generated _middleware.js returns noindex and a canonical Link for Markdown', async () => {
+    const file = path.join(dir, 'dist/mw-eval.mjs');
+    await fs.copy(path.join(dir, 'dist/_middleware.js'), file);
+    const mod = await import(pathToFileURL(file).href);
+    vi.stubGlobal('fetch', async () => new Response('# FAQ\n', { status: 200 }));
+    try {
+      const res = await mod.default(new Request('https://docs.example.com/faq', { headers: { accept: 'text/markdown' } }), {});
+      expect(res.headers.get('x-robots-tag')).toBe('noindex');
+      expect(res.headers.get('link')).toBe('<https://docs.example.com/faq>; rel="canonical"');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('dist/vercel.json default deploy rule marks .md noindex', async () => {
+    const res = await run(['deploy', '--vercel'], dir);
+    expect(res.code).toBe(0);
+    const vj = await fs.readJson(path.join(dir, 'vercel.json'));
+    expect(vj.headers[0].headers).toContainEqual({ key: 'X-Robots-Tag', value: 'noindex' });
+    await fs.remove(path.join(dir, 'vercel.json'));
+    await fs.remove(path.join(dir, 'middleware.js'));
   });
 
   it('writes vercel.json and a middleware.js rooted at the first page', async () => {
@@ -166,4 +216,50 @@ describe('build + deploy --vercel', () => {
     expect(await fs.readFile(path.join(dir, 'middleware.js'), 'utf8')).toBe('export default function m() {}\n');
     expect(res.stdout).toContain('not written by DocsLit');
   });
+});
+
+describe('agent discovery headers', () => {
+  const mk = async (extra, args = []) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'docslit-hdr-'));
+    await fs.outputJson(path.join(dir, 'docslit.json'), {
+      name: 'Hdr', url: 'https://docs.example.com', sidebar: [{ group: 'G', pages: ['faq'] }], ...extra,
+    });
+    await fs.outputFile(path.join(dir, 'docs/faq.md'), '---\ntitle: FAQ\n---\n\n# FAQ\n');
+    const res = await run(['build', ...args], dir);
+    if (res.code !== 0) throw new Error(res.stdout + res.stderr);
+    return dir;
+  };
+  const md = '/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: noindex\n';
+
+  it('omits the /* block and vercel rule when llms.txt is off and no signal is set', async () => {
+    const dir = await mk({ agents: { skills: false } }, ['--no-llms-txt']);
+    try {
+      expect(await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8')).toBe(md);
+      const vj = await fs.readJson(path.join(dir, 'dist/vercel.json'));
+      expect(vj.headers).toHaveLength(1);
+    } finally { await fs.remove(dir); }
+  }, 180000);
+
+  it('adds Link and Content-Signal when both apply', async () => {
+    const dir = await mk({ agents: { contentSignals: { search: true, aiTrain: false } } });
+    try {
+      expect(await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8')).toBe(md
+        + '\n/*\n  Link: </llms.txt>; rel="describedby llms-txt"; type="text/plain", </.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n  Content-Signal: search=yes, ai-train=no\n');
+      const vj = await fs.readJson(path.join(dir, 'dist/vercel.json'));
+      expect(vj.headers[1]).toEqual({
+        source: '/(.*)',
+        headers: [
+          { key: 'Link', value: '</llms.txt>; rel="describedby llms-txt"; type="text/plain", </.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"' },
+          { key: 'Content-Signal', value: 'search=yes, ai-train=no' },
+        ],
+      });
+    } finally { await fs.remove(dir); }
+  }, 180000);
+
+  it('writes only Content-Signal when llms.txt is off', async () => {
+    const dir = await mk({ agents: { skills: false, contentSignals: { aiInput: true } } }, ['--no-llms-txt']);
+    try {
+      expect(await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8')).toBe(md + '\n/*\n  Content-Signal: ai-input=yes\n');
+    } finally { await fs.remove(dir); }
+  }, 180000);
 });

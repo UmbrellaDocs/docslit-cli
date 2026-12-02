@@ -3,19 +3,22 @@ import { buildComponents, buildComponentChunks, chunksForHtml } from './componen
 import { codePreUpgradeCss } from './components/code.js';
 import { componentPageCss } from './components/page-css.js';
 import { findGroupForPage, toLabel } from './sidebar.js';
-import { getAnnouncement, hashAnnouncementMessage, getAllPageIds } from './config.js';
+import { getAnnouncement, hashAnnouncementMessage, getAllPageIds, resolveIssueUrl } from './config.js';
 import {
   NAV_TOKENS_CSS, NAV_RULES_CSS, NAV_RUNTIME_JS, buildNavState, buildSidebarHtml, renderTabsBar, renderSidebarTabs,
   renderAnchors, withApiTab, docsPageAttrs, bodyClassesFor, pageClientInfo, pageHeaderHtml, esc as navEsc,
 } from './nav-chrome.js';
-import { hasTabs, tabIdForPage, tabLabel, resolvePageOptions, buildLayoutCss, contextualFor, normalizeContextual, pageNavMeta, isNoindexMeta } from './navigation.js';
+import { hasTabs, tabIdForPage, tabLabel, resolvePageOptions, buildLayoutCss, contextualFor, normalizeContextual, pageNavMeta, isNoindexMeta, normalizeLogo } from './navigation.js';
+import { WEBMCP_RUNTIME } from './webmcp.js';
 import { contextualItems, contextualItemsHtml, contextualMenuHtml, CONTEXTUAL_RUNTIME } from './contextual.js';
 import { renderIcon } from './nav-icons.js';
+import { siteSkillName } from './site-skills.js';
 import { renderMarkdown } from './unified.js';
+import { extractUpdates } from './changelog.js';
 import { htmlUsesMath } from './math.js';
 import { buildThemePickerHtml } from './theme-picker.js';
 import { resolveSiteThemeSync, buildThemeCss, buildHtmlTag, buildBaseTokens, themeSignatures, themeGoogleFontsHref, themeFontFaces, themeColors } from './themes.js';
-import { buildAgentDirectiveHtml } from './agent-docs.js';
+import { buildAgentDirectiveHtml, getAgentBaseUrl } from './agent-docs.js';
 import {
   normalizeBasePath,
   withBasePath,
@@ -25,6 +28,8 @@ import {
   resolveLogo,
   buildFooterHtml,
   faviconLinks,
+  applyTitleTemplate,
+  organizationJsonLd,
 } from './site-config.js';
 import { buildLocaleSwitcherHtml, buildHreflangTags, getI18nConfig } from './i18n.js';
 import { assetCacheKey, readAssetCache, writeAssetCache } from './build-cache.js';
@@ -70,7 +75,7 @@ export async function renderShell({ config: baseConfig, siteTheme = null, mode =
   const config = withApiTab(baseConfig, !!specData);
   const siteTitle = config.name || 'DocsLit';
   const basePath = normalizeBasePath(config.basePath);
-  // Offline sites are opened via file://, so absolute ("/favicon-32x32.png") URLs
+  // Offline sites are opened via file://, so absolute ("/favicon.svg") URLs
   // resolve to the filesystem root. Root-level assets are reached relative to the
   // shell: versioned offline shells live in <version>/, one level below them.
   const offlineAssetPrefix = offline && versionConfig && currentVersion
@@ -111,15 +116,18 @@ export async function renderShell({ config: baseConfig, siteTheme = null, mode =
   const versionScript = versionConfig
     ? `<script>window.__DOCSLIT_VERSIONS__ = ${JSON.stringify({ current: currentVersion, default: versionConfig.default, list: versionConfig.list })};</script>`
     : '';
-  const editUrlScript = config.editUrl
+  const issueBase = resolveIssueUrl(config);
+  const editUrlScript = (config.editUrl
     ? `<script>window.__DOCSLIT_EDIT_URL__ = ${JSON.stringify(config.editUrl)};</script>`
-    : '';
+    : '') + (issueBase ? `<script>window.__DOCSLIT_ISSUE_URL__ = ${JSON.stringify(issueBase)};</script>` : '')
+    + (typeof config.seo?.titleTemplate === 'string' ? `<script>window.__DOCSLIT_TITLE_TEMPLATE__ = ${JSON.stringify(config.seo.titleTemplate)};</script>` : '');
   const basePathScript = `<script>window.__DOCSLIT_BASE_PATH__=${JSON.stringify(basePath)};window.__DOCSLIT_LOCALE__=${JSON.stringify(currentLocale)};</script>`;
   const playgroundScript = config.playground?.proxyUrl
     ? `<script>window.__DOCSLIT_PLAYGROUND_PROXY__=${JSON.stringify(config.playground.proxyUrl)};</script>`
     : '';
+  const webmcpScript = config.agents?.webmcp === true ? '<script>window.__DOCSLIT_WEBMCP__=true;</script>' : '';
   const siteUrlScript = config.url
-    ? `<script>window.__DOCSLIT_SITE_URL__=${JSON.stringify(config.url.replace(/\/$/, ''))};</script>`
+    ? `<script>window.__DOCSLIT_SITE_URL__=${JSON.stringify(config.url.replace(/\/$/, ''))};window.__DOCSLIT_MCP_NAME__=${JSON.stringify(siteSkillName(config))};</script>`
     : '';
   const feedbackScript = buildFeedbackScript(config);
   const contextualScript = buildContextualScript(config);
@@ -171,6 +179,7 @@ ${editUrlScript}
 ${basePathScript}
 ${playgroundScript}
 ${siteUrlScript}
+${webmcpScript}
 ${feedbackScript}
 ${contextualScript}
 ${announcementChrome.hashScript}
@@ -232,6 +241,7 @@ ${editUrlScript}
 ${basePathScript}
 ${playgroundScript}
 ${siteUrlScript}
+${webmcpScript}
 ${feedbackScript}
 ${contextualScript}
 ${announcementChrome.hashScript}
@@ -247,7 +257,7 @@ ${appBlock}
 </html>`;
 }
 
-export async function renderPage({ config: baseConfig, siteTheme = null, id, meta, html, draftPageIds = [], versionConfig = null, currentVersion = null, specData = null, apiMeta = null, pdfManifest = null, locale = null, ogImagePath = null, titleMap = null, navMeta = null, untranslated = false, searchEnabled = true, llmsEnabled = baseConfig.build?.llmsTxt !== false }) {
+export async function renderPage({ config: baseConfig, siteTheme = null, id, meta, html, draftPageIds = [], versionConfig = null, currentVersion = null, specData = null, apiMeta = null, pdfManifest = null, locale = null, ogImagePath = null, titleMap = null, navMeta = null, untranslated = false, translations = null, searchEnabled = true, llmsEnabled = baseConfig.build?.llmsTxt !== false }) {
   const config = withApiTab(baseConfig, !!specData);
   const basePath = normalizeBasePath(config.basePath);
   const i18n = getI18nConfig(config);
@@ -266,15 +276,18 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   const versionScript = versionConfig
     ? `<script>window.__DOCSLIT_VERSIONS__ = ${JSON.stringify({ current: currentVersion, default: versionConfig.default, list: versionConfig.list })};</script>`
     : '';
-  const editUrlScript = config.editUrl
+  const issueBase = resolveIssueUrl(config);
+  const editUrlScript = (config.editUrl
     ? `<script>window.__DOCSLIT_EDIT_URL__ = ${JSON.stringify(config.editUrl)};</script>`
-    : '';
+    : '') + (issueBase ? `<script>window.__DOCSLIT_ISSUE_URL__ = ${JSON.stringify(issueBase)};</script>` : '')
+    + (typeof config.seo?.titleTemplate === 'string' ? `<script>window.__DOCSLIT_TITLE_TEMPLATE__ = ${JSON.stringify(config.seo.titleTemplate)};</script>` : '');
   const basePathScript = `<script>window.__DOCSLIT_BASE_PATH__=${JSON.stringify(basePath)};window.__DOCSLIT_LOCALE__=${JSON.stringify(currentLocale)};</script>`;
   const playgroundScript = config.playground?.proxyUrl
     ? `<script>window.__DOCSLIT_PLAYGROUND_PROXY__=${JSON.stringify(config.playground.proxyUrl)};</script>`
     : '';
+  const webmcpScript = config.agents?.webmcp === true ? '<script>window.__DOCSLIT_WEBMCP__=true;</script>' : '';
   const siteUrlScript = config.url
-    ? `<script>window.__DOCSLIT_SITE_URL__=${JSON.stringify(config.url.replace(/\/$/, ''))};</script>`
+    ? `<script>window.__DOCSLIT_SITE_URL__=${JSON.stringify(config.url.replace(/\/$/, ''))};window.__DOCSLIT_MCP_NAME__=${JSON.stringify(siteSkillName(config))};</script>`
     : '';
   const feedbackScript = buildFeedbackScript(config);
   const contextualScript = buildContextualScript(config);
@@ -292,13 +305,19 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   const depth = id.split('/').length - 1;
   const assetPrefix = '../'.repeat(depth);
   const importMap = buildImportMap('static', null, assetPrefix);
-  const chrome = buildSiteChrome(config, { basePath, locale: currentLocale, pageId: id, assetPrefix });
+  const chrome = buildSiteChrome(config, { basePath, locale: currentLocale, pageId: id, assetPrefix, translatedLocales: translations?.get(id) || new Set(), untranslated });
 
   let seoTags = '';
   if (desc) seoTags += `\n  <meta name="description" content="${escHtml(desc)}">`;
   if (canonicalUrl) {
     seoTags += `\n  <link rel="canonical" href="${escHtml(canonicalUrl)}">`;
     seoTags += `\n  <meta property="og:url" content="${escHtml(canonicalUrl)}">`;
+  }
+  seoTags += `\n  <link rel="alternate" type="text/markdown" href="${escHtml(`${pathPrefix}/${id}.md`)}">`;
+  // Per-page changelog feed (default locale; versioned sites: the default version only), see writeUpdateFeeds.
+  if (canonicalUrl && !untranslated && currentLocale === i18n.defaultLocale
+      && (!currentVersion || currentVersion === versionConfig?.default) && extractUpdates(html).length) {
+    seoTags += `\n  <link rel="alternate" type="application/rss+xml" title="${escHtml(`${pageTitle} \u2013 ${siteTitle}`)}" href="${escHtml(`${canonicalUrl}.rss.xml`)}">`;
   }
   seoTags += `\n  <meta property="og:type" content="article">`;
   seoTags += `\n  <meta property="og:title" content="${escHtml(pageTitle)}">`;
@@ -321,6 +340,8 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   if (desc) jsonLd.description = desc;
   if (canonicalUrl) jsonLd.url = canonicalUrl;
   if (baseUrl) jsonLd.isPartOf.url = baseUrl;
+  const orgNode = organizationJsonLd(config, normalizeLogo(config.logo)?.light || config.favicon || 'favicon.svg');
+  if (orgNode) jsonLd.publisher = orgNode;
 
   const groupName = findGroupForPage(config.sidebar || [], id);
   const activeTab = tabsOn ? (config.tabs || []).find((t) => t.id === nav.activeTabId) : null;
@@ -348,8 +369,9 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
 
   const announcementChrome = await buildAnnouncementChrome({ config, versionConfig, currentVersion });
   const resolvedTheme = siteTheme ?? resolveSiteThemeSync(config);
-  const htmlTag = buildHtmlTag(resolvedTheme, currentLocale);
-  const agentDirective = buildAgentDirectiveHtml(config, currentVersion, llmsEnabled);
+  const htmlTag = buildHtmlTag(resolvedTheme, currentLocale, '/' + id);
+  // Non-default locales have their own llms.txt under /<locale>/ (versions and i18n don't combine).
+  const agentDirective = buildAgentDirectiveHtml(config, currentVersion || (currentLocale !== i18n.defaultLocale ? currentLocale : null), llmsEnabled);
   const siteUrl = (config.url || '').replace(/\/$/, '');
   const header = pageHeaderHtml(config, id, meta);
   const metaBarHtml = header.after + injectPageMeta(config, meta, id, pdfManifest, assetPrefix, siteUrl, hrefPrefix);
@@ -357,7 +379,7 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   const pageInfo = pageClientInfo(config, id, meta);
   const pageAttrs = docsPageAttrs({ ...pageInfo, tab: nav.activeTabId || pageInfo.tab }, nav);
   const robotsTag = (isNoindexMeta(meta) || nav.hidden.has(id)) ? '\n  <meta name="robots" content="noindex">' : '';
-  const documentTitle = pageOptions.headline || `${pageTitle} — ${siteTitle}`;
+  const documentTitle = pageOptions.headline || applyTitleTemplate(config.seo?.titleTemplate, pageTitle, siteTitle);
   const bodyClasses = [apiClass.trim(), ...bodyClassesFor(nav)].filter(Boolean).join(' ');
 
   const page = `<!DOCTYPE html>
@@ -395,6 +417,7 @@ ${editUrlScript}
 ${basePathScript}
 ${playgroundScript}
 ${siteUrlScript}
+${webmcpScript}
 ${feedbackScript}
 ${contextualScript}
 ${announcementChrome.hashScript}
@@ -568,7 +591,7 @@ async function buildAnnouncementChrome({ config, versionConfig, currentVersion, 
   // first paint already has the right offset instead of the deferred runtime
   // pushing the whole page down later (a large layout shift).
   const measure = `<script>(function(){var d=document.documentElement,e=document.getElementById('announcement-banner');if(e&&!d.classList.contains('announcement-dismissed'))d.style.setProperty('--announcement-h',e.offsetHeight+'px');})();</script>`;
-  const html = `<div class="announcement-banner announcement-${type}" id="announcement-banner" role="region" aria-label="Announcement"><div class="announcement-inner">${messageHtml}</div>${dismissBtn}</div>${measure}`;
+  const html = `<div class="announcement-banner announcement-${type}" id="announcement-banner" data-layout-item="banner" role="region" aria-label="Announcement"><div class="announcement-inner">${messageHtml}</div>${dismissBtn}</div>${measure}`;
   const hashScript = `<script>window.__DOCSLIT_ANNOUNCEMENT_HASH__=${JSON.stringify(hash)};</script>`;
 
   return { head, html, hashScript };
@@ -595,7 +618,7 @@ function buildAnnouncementRuntime() {
 })();`;
 }
 
-function buildSiteChrome(config, { basePath = '', offline = false, locale = 'en', pageId = '', assetPrefix = '' } = {}) {
+function buildSiteChrome(config, { basePath = '', offline = false, locale = 'en', pageId = '', assetPrefix = '', translatedLocales = null, untranslated = false } = {}) {
   const i18n = getI18nConfig(config);
   let cssLink = '';
   if (config.css) {
@@ -617,7 +640,7 @@ function buildSiteChrome(config, { basePath = '', offline = false, locale = 'en'
     navbarMobile: navbar.mobile,
     footer: buildFooterHtml(config.footer, basePath),
     localeSwitcher: buildLocaleSwitcherHtml({ i18n, currentLocale: locale, basePath, pageId, offline }),
-    hreflang: pageId ? buildHreflangTags({ i18n, config, pageId, basePath }) : '',
+    hreflang: pageId ? buildHreflangTags({ i18n, config, pageId, basePath, translatedLocales, untranslated }) : '',
   };
 }
 
@@ -629,7 +652,7 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   const pageHref = (id) => (nav ? nav.hrefFor(id) : (offline ? '#' + id : (basePath || '') + '/' + id));
   const logoImgs = logo.variants
     ? `<img class="nav-logo-icon nav-logo-light" src="${escHtml(logo.light)}" alt="${escHtml(siteTitle)}"><img class="nav-logo-icon nav-logo-dark" src="${escHtml(logo.dark)}" alt="" aria-hidden="true">`
-    : `<img class="nav-logo-icon" src="${escHtml(logo.light || '/favicon-32x32.png')}" alt="${escHtml(siteTitle)}">`;
+    : `<img class="nav-logo-icon" src="${escHtml(logo.light || '/favicon.svg')}" alt="${escHtml(siteTitle)}">`;
   const logoAttrs = `${logo.variants ? ' data-logo-variants' : ''}${logo.wordmark ? ' data-logo-wordmark' : ''}${logo.height ? ` style="--logo-h:${Number(logo.height)}px"` : ''}`;
   const logoText = logo.wordmark ? logo.text : siteTitle;
   let modeLinksHtml = '';
@@ -644,7 +667,7 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   const searchClick = offline ? '' : ' onclick="openSearch()"';
   const themeClick = offline ? '' : ' onclick="toggleTheme()"';
   return `<a class="skip-link" href="#docs-content">Skip to content</a>
-<nav class="nav">
+<nav class="nav" data-layout-item="topbar">
   <div class="nav-left">
     <button class="nav-menu-btn" id="nav-menu-btn" aria-label="Open navigation" aria-expanded="false">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
@@ -657,7 +680,7 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   <div class="nav-links">
     ${modeLinksHtml}
     ${navbarLinks}
-    ${searchEnabled ? `<button class="search-trigger"${searchClick} id="search-trigger" title="Search (⌘K)">
+    ${searchEnabled ? `<button class="search-trigger" data-layout-item="search-entry"${searchClick} id="search-trigger" title="Search (⌘K)">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
       <span class="search-trigger-text">Search…</span>
       <span class="search-trigger-kbd"><kbd>⌘</kbd><kbd>K</kbd></span>
@@ -667,7 +690,7 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
     <button class="a11y-btn" id="a11y-btn"${offline ? '' : ' onclick="toggleA11yPanel()"'} aria-label="Accessibility settings">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4" r="2"/><path d="M4 8l4.5 1.5M19.5 8L15 9.5"/><path d="M8.5 9.5L12 12l3.5-2.5"/><path d="M12 12v4"/><path d="M9 20l3-4 3 4"/></svg>
     </button>
-    <button class="theme-btn" id="theme-btn"${themeClick} aria-label="Toggle theme"></button>
+    <button class="theme-btn" id="theme-btn" data-component-name="theme-toggle"${themeClick} aria-label="Toggle theme"></button>
     ${navbarCta}
   </div>
 </nav>
@@ -745,7 +768,7 @@ function buildMainLayoutHtml(sidebarHtml, siteTitle, contentHtml, breadcrumbText
   const clearClick = offline ? '' : ' onclick="_clearSidebarFilter()"';
   return `<div class="docs-page"${pageAttrs ? ` ${pageAttrs}` : ''}>
   <div class="docs-layout">
-    <aside class="docs-sidebar" id="docs-sidebar">
+    <aside class="docs-sidebar" id="docs-sidebar" data-layout-item="sidebar">
       ${sidebarTabsHtml}${mobileExtras}
       <div class="sidebar-filter-wrap">
         <svg class="sidebar-filter-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
@@ -764,10 +787,10 @@ function buildMainLayoutHtml(sidebarHtml, siteTitle, contentHtml, breadcrumbText
         <div class="docs-breadcrumb">${siteTitle} › <span id="docs-breadcrumb-current">${breadcrumbText}</span></div>
       </div>
       <div class="docs-main">
-        <main class="docs-content" id="docs-content" role="main"${contentAttrs}>
+        <main class="docs-content" id="docs-content" role="main" data-layout-item="content"${contentAttrs}>
           ${contentHtml}
         </main>
-        <div class="docs-toc" id="docs-toc"></div>${examplesPanel}
+        <div class="docs-toc" id="docs-toc" data-layout-item="toc"></div>${examplesPanel}
       </div>
     </div>
   </div>
@@ -1040,6 +1063,7 @@ ${buildA11y()}
 ${buildAnnouncementRuntime()}
 ${buildReaderRuntime(mode, offline)}
 ${CONTEXTUAL_RUNTIME}
+${WEBMCP_RUNTIME}
 ${NAV_RUNTIME_JS}
 ${loaderScript}
 ${buildSearchScript(mode, offline)}
@@ -1335,12 +1359,25 @@ function _buildPrevNext(id) {
   const next = !_noNav && idx >= 0 && idx < all.length-1 ? _nb(all[idx+1]) : null;
   let h = _buildFeedback(id);
   var editBase = window.__DOCSLIT_EDIT_URL__;
-  if (editBase) {
-    var editHref = editBase.replace(/\\/+$/, '') + '/' + id + '.md';
-    h += '<div class="page-edit"><a href="' + _escHtml(editHref) + '" target="_blank" rel="noopener noreferrer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit this page</a></div>';
+  var issueBase = window.__DOCSLIT_ISSUE_URL__;
+  if (editBase || issueBase) {
+    h += '<div class="page-edit">';
+    if (editBase) {
+      var editHref = editBase.replace(/\\/+$/, '') + '/' + id + '.md';
+      h += '<a href="' + _escHtml(editHref) + '" target="_blank" rel="noopener noreferrer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit this page</a>';
+    }
+    if (issueBase) {
+      var _h1 = document.querySelector('#docs-content h1');
+      var _title = 'Docs: ' + ((_h1 && _h1.textContent.trim()) || document.title || id);
+      var _body = location.href.split('#')[0] + '\\n\\n';
+      var _gl = issueBase.indexOf('/-/issues/new') > -1;
+      var issueHref = issueBase + (issueBase.indexOf('?') > -1 ? '&' : '?') + (_gl ? 'issue[title]=' : 'title=') + encodeURIComponent(_title) + '&' + (_gl ? 'issue[description]=' : 'body=') + encodeURIComponent(_body);
+      h += '<a href="' + _escHtml(issueHref) + '" target="_blank" rel="noopener noreferrer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> Report an issue</a>';
+    }
+    h += '</div>';
   }
   if (!prev && !next) return h;
-  h += '<nav class="page-nav">';
+  h += '<nav class="page-nav" data-layout-item="pagination">';
   if (prev) {
     const pid = _escHtml(prev.dataset.page);
     const phref = _escHtml(_OFFLINE ? '#' + prev.dataset.page : _docsBase() + prev.dataset.page);
@@ -1614,6 +1651,12 @@ function _itemLabel(el) {
   var l = el.querySelector('.sidebar-item-label, .api-nav-label');
   return (l || el).textContent.trim();
 }
+function _docTitle(t) {
+  var tpl = window.__DOCSLIT_TITLE_TEMPLATE__;
+  if (typeof tpl !== 'string' || tpl.indexOf('%s') < 0) return t + ' \u2014 ' + _siteName();
+  var site = _siteName();
+  return tpl.replace(/%site%|%s/g, function(m){ return m === '%s' ? t : site; });
+}
 function _siteName() {
   var n = document.querySelector('.nav-logo');
   var v = n && n.getAttribute('data-site-name');
@@ -1675,6 +1718,10 @@ function _pdfDownloadButton(id) {
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Download PDF <span class="pdf-menu-chevron" aria-hidden="true">▾</span></button>' +
     '<div class="pdf-menu-dropdown" role="menu" hidden>' + items + '</div></div>';
 }
+function _mcpUrl() {
+  var siteUrl = window.__DOCSLIT_SITE_URL__ || '';
+  return siteUrl ? siteUrl + String(window.__DOCSLIT_BASE_PATH__ || '').replace(/\\/+$/, '') : '';
+}
 function _contextualItems(title) {
   var pg = _docsPageEl();
   if (pg && pg.getAttribute('data-hide-actions') === 'true') return [];
@@ -1683,7 +1730,7 @@ function _contextualItems(title) {
   var pageUrl = siteUrl && id ? siteUrl + _docsBase() + id : '';
   var opts = window.__DOCSLIT_CONTEXTUAL__ || ['copy', 'chatgpt', 'claude', 'mcp'];
   var h1 = document.querySelector('#docs-content h1');
-  return dlContextualItems(opts, { siteUrl: siteUrl, pageUrl: pageUrl, markdownUrl: pageUrl ? pageUrl + '.md' : '', title: title || (h1 ? h1.textContent.trim() : id), path: '/' + id });
+  return dlContextualItems(opts, { siteUrl: siteUrl, mcpUrl: _mcpUrl(), mcpName: window.__DOCSLIT_MCP_NAME__ || '', pageUrl: pageUrl, markdownUrl: pageUrl ? pageUrl + '.md' : '', title: title || (h1 ? h1.textContent.trim() : id), path: '/' + id });
 }
 function _copyPageDropdownItems() {
   return dlContextualItemsHtml(_contextualItems());
@@ -1770,7 +1817,7 @@ function closeCopyMenu() {
 }
 async function copyMcpCommand() {
   try {
-    var siteUrl = window.__DOCSLIT_SITE_URL__ || '';
+    var siteUrl = _mcpUrl();
     if (!siteUrl) return;
     var cmd = 'npx docslit mcp ' + siteUrl;
     await navigator.clipboard.writeText(cmd);
@@ -1822,7 +1869,7 @@ function pdfButtons(id, pdfManifest, assetPrefix = '') {
 function mdButtons(config, meta, id, pdfManifest = null, assetPrefix = '', siteUrl = '', hrefPrefix = '') {
   const pageUrl = siteUrl && id ? `${siteUrl}${hrefPrefix}/${id}` : '';
   const items = contextualItems(contextualFor(config, meta), {
-    siteUrl, pageUrl, markdownUrl: pageUrl ? `${pageUrl}.md` : '', title: meta.title || toLabel(id), path: `/${id}`,
+    siteUrl, mcpUrl: siteUrl ? getAgentBaseUrl(config) : '', mcpName: siteSkillName(config), pageUrl, markdownUrl: pageUrl ? `${pageUrl}.md` : '', title: meta.title || toLabel(id), path: `/${id}`,
     iconHtml: (n) => renderIcon(n, { size: 16, className: 'nav-icon' }),
   });
   const menu = items.length ? `<span class="meta-sep">|</span>${contextualMenuHtml(items)}` : '';
@@ -1961,6 +2008,7 @@ function buildDevLoader() {
   return `
 async function loadPage(id, el) {
   window.__DOCSLIT_CURRENT_PAGE__ = id;
+  document.documentElement.setAttribute('data-current-path', '/' + id);
   activateSidebar(id);
   window.scrollTo(0, 0);
   const target = _docsBase() + id;
@@ -1980,7 +2028,7 @@ async function loadPage(id, el) {
     if (isApi) document.body.classList.add('api-layout'); else document.body.classList.remove('api-layout');
     _switchSidebarMode(isApi ? 'api' : 'docs');
     if (meta.title) {
-      document.title = meta.title + ' — ' + _siteName();
+      document.title = _docTitle(meta.title);
       _setBreadcrumb(id, meta.title);
       var sidebarEl = document.querySelector('.sidebar-item[data-page="' + id + '"]');
       if (sidebarEl) {
@@ -2006,6 +2054,8 @@ async function loadPage(id, el) {
     buildToc(content);
     content.insertAdjacentHTML('beforeend', _buildPrevNext(id));
     _placeApiExamples(content, isApi);
+    if (window.__DOCSLIT_NAVIGATED__) document.dispatchEvent(new CustomEvent('docslit:navigate', { detail: { page: id, path: location.pathname } }));
+    window.__DOCSLIT_NAVIGATED__ = true;
   } catch(e) {
     _show404(id);
   }
@@ -2053,6 +2103,7 @@ async function _fetchPageHtml(id) {
 
 async function loadPage(id, el) {
   window.__DOCSLIT_CURRENT_PAGE__ = id;
+  document.documentElement.setAttribute('data-current-path', '/' + id);
   activateSidebar(id);
   window.scrollTo(0, 0);
   const target = _docsBase() + id;
@@ -2069,9 +2120,13 @@ async function loadPage(id, el) {
   _applyPageInfo(_pageInfoFromDoc(doc));
   const remoteContent = doc.getElementById('docs-content');
   window.__DOCSLIT_FB_OFF__ = !!(remoteContent && remoteContent.hasAttribute('data-feedback-off'));
-  const pageTitle = doc.querySelector('title')?.textContent?.split(' — ')[0] || '';
+  var _hasTpl = typeof window.__DOCSLIT_TITLE_TEMPLATE__ === 'string';
+  const fullTitle = doc.querySelector('title')?.textContent || '';
+  const pageTitle = _hasTpl
+    ? ((doc.querySelector('#docs-content h1') || {}).textContent || fullTitle).trim()
+    : fullTitle.split(' — ')[0];
   if (pageTitle) {
-    document.title = pageTitle + ' — ' + _siteName();
+    document.title = _hasTpl ? fullTitle : _docTitle(pageTitle);
     _setBreadcrumb(id, pageTitle);
   }
   var remoteDesc = doc.querySelector('meta[name="description"]');
@@ -2083,6 +2138,8 @@ async function loadPage(id, el) {
   buildToc(content);
   content.insertAdjacentHTML('beforeend', _buildPrevNext(id));
   _placeApiExamples(content, isApi);
+  if (window.__DOCSLIT_NAVIGATED__) document.dispatchEvent(new CustomEvent('docslit:navigate', { detail: { page: id, path: location.pathname } }));
+  window.__DOCSLIT_NAVIGATED__ = true;
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -2100,6 +2157,7 @@ window.addEventListener('DOMContentLoaded', () => {
     content.insertAdjacentHTML('beforeend', _buildPrevNext(preRenderedId));
     var isApi = preRenderedId.startsWith('api/') || document.body.classList.contains('api-layout');
     _placeApiExamples(content, isApi);
+    window.__DOCSLIT_NAVIGATED__ = true;
     // keep the #fragment (dropping it cancelled the browser's jump to the anchor) and scroll once decorated
     history.replaceState({page: preRenderedId}, '', location.pathname + location.hash);
     _scrollToHash();
@@ -2152,6 +2210,7 @@ function _loadPageData(id) {
 
 async function loadPage(id, el) {
   window.__DOCSLIT_CURRENT_PAGE__ = id;
+  document.documentElement.setAttribute('data-current-path', '/' + id);
   activateSidebar(id);
   window.scrollTo(0, 0);
   _safePushState({page: id}, '', _isFile ? '' : _docsBase() + id);
@@ -2166,7 +2225,7 @@ async function loadPage(id, el) {
   if (isApi) document.body.classList.add('api-layout'); else document.body.classList.remove('api-layout');
   _switchSidebarMode(isApi ? 'api' : 'docs');
   if (meta.title) {
-    document.title = meta.title + ' — ' + _siteName();
+    document.title = _docTitle(meta.title);
     _setBreadcrumb(id, meta.title);
   }
   var metaDescEl = document.querySelector('meta[name="description"]');
@@ -2185,6 +2244,8 @@ async function loadPage(id, el) {
   buildToc(content);
   content.insertAdjacentHTML('beforeend', _buildPrevNext(id));
   _placeApiExamples(content, isApi);
+  if (window.__DOCSLIT_NAVIGATED__) document.dispatchEvent(new CustomEvent('docslit:navigate', { detail: { page: id, path: location.pathname } }));
+  window.__DOCSLIT_NAVIGATED__ = true;
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -2477,13 +2538,10 @@ function _highlight(text, query) {
   return safe.replace(new RegExp('(' + q + ')', 'gi'), '<mark class="hl">$1</mark>');
 }
 
-function handleSearchInput(value) {
-  var container = document.getElementById('search-results');
-  var q = value.trim();
-  if (!q) { _renderDefaultResults(); return; }
+function _searchDocs(q, limit) {
   var results = [];
   if (_searchFlex) {
-    var raw = _searchFlex.search(q, { limit: 20, enrich: true });
+    var raw = _searchFlex.search(q, { limit: limit, enrich: true });
     var seen = {};
     for (var field of raw) {
       for (var entry of (field.result || [])) {
@@ -2500,12 +2558,21 @@ function handleSearchInput(value) {
           (doc.desc && doc.desc.toLowerCase().includes(ql)) ||
           (doc.body && doc.body.toLowerCase().includes(ql))) {
         results.push(doc);
-        if (results.length >= 20) break;
+        if (results.length >= limit) break;
       }
     }
   } else {
-    _renderSearchLoading(); return;
+    return null;
   }
+  return results;
+}
+
+function handleSearchInput(value) {
+  var container = document.getElementById('search-results');
+  var q = value.trim();
+  if (!q) { _renderDefaultResults(); return; }
+  var results = _searchDocs(q, 20);
+  if (!results) { _renderSearchLoading(); return; }
 
   if (!results.length) {
     container.innerHTML = '<div class="search-empty">No results for "<strong>' + _esc(q) + '</strong>"</div>';
@@ -3225,7 +3292,7 @@ html.light .docs-content tr:hover td { background: rgba(0,0,0,.015); }
 
 /* LIGHT-DOM WC-* LAYOUT — applied before Lit upgrades elements, independent of shadow DOM.
    Prevents inline-display flash and guarantees consistent block spacing. */
-wc-callout, wc-alert, wc-banner, wc-update,
+wc-callout, wc-alert, wc-banner, wc-update, wc-update-filter,
 wc-card, wc-prompt,
 wc-fields, wc-response-fields, wc-color, wc-table, wc-asciidoc-table, wc-schema, wc-mermaid,
 wc-endpoint, wc-runnable-endpoint,
@@ -3350,6 +3417,7 @@ wc-accordion:is(:not(:defined),[data-dl-defer]), wc-expandable:is(:not(:defined)
 .page-edit a { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--text3); text-decoration: none; transition: color .15s; }
 .page-edit a:hover { color: var(--accent); }
 .page-edit a svg { flex-shrink: 0; }
+.page-edit a + a { margin-left: 18px; }
 
 /* PREV / NEXT */
 .page-nav { display: flex; justify-content: space-between; gap: 12px; margin: 56px 0 0; padding-top: 24px; border-top: 1px solid var(--border); }

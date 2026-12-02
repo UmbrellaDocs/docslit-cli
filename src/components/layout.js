@@ -88,7 +88,7 @@ class WcAccordion extends LitElement {
   }
   _toggle(){this.open=!this.open;}
   render(){
-    return html\`<div class="wrap"><button class="hdr" type="button" id="\${this._uid}-h" aria-expanded=\${this.open?'true':'false'} aria-controls="\${this._uid}-b" @click=\${this._toggle}>\${this.icon?html\`<span class="ico" aria-hidden="true"><slot name="icon"></slot></span>\`:nothing}<span class="txt"><span class="ttl">\${unsafeHTML(_titleMd(this.title))}</span>\${this.description?html\`<span class="dsc">\${unsafeHTML(_titleMd(this.description))}</span>\`:nothing}</span><span class="chevron \${this.open?'open':''}" aria-hidden="true">▼</span></button><div class="body" id="\${this._uid}-b" role="region" aria-labelledby="\${this._uid}-h" ?hidden=\${!this.open} @beforematch=\${()=>{this.open=true;}}><slot></slot></div></div>\`;
+    return html\`<div class="wrap"><button class="hdr" part="summary" type="button" id="\${this._uid}-h" aria-expanded=\${this.open?'true':'false'} aria-controls="\${this._uid}-b" @click=\${this._toggle}>\${this.icon?html\`<span class="ico" aria-hidden="true"><slot name="icon"></slot></span>\`:nothing}<span class="txt"><span class="ttl">\${unsafeHTML(_titleMd(this.title))}</span>\${this.description?html\`<span class="dsc">\${unsafeHTML(_titleMd(this.description))}</span>\`:nothing}</span><span class="chevron \${this.open?'open':''}" aria-hidden="true">▼</span></button><div class="body" part="content" id="\${this._uid}-b" role="region" aria-labelledby="\${this._uid}-h" ?hidden=\${!this.open} @beforematch=\${()=>{this.open=true;}}><slot></slot></div></div>\`;
   }
   updated(){const b=this.renderRoot.querySelector('.body');if(b){if(this.open)b.removeAttribute('hidden');else b.setAttribute('hidden','until-found');}}
 }

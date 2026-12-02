@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import { pathExists } from './fs-helpers.js';
 import path from 'path';
 import nodeFs from 'node:fs';
-import { expandAllSidebars, expandSidebarValue, expandTabsValue, hasTabAutogenerate, createFileListSource, hasAutogenerate } from './auto-sidebar.js';
+import { titleCase, expandAllSidebars, expandSidebarValue, expandTabsValue, hasTabAutogenerate, createFileListSource, hasAutogenerate } from './auto-sidebar.js';
 import { applyNavigation, collectIds } from './navigation.js';
 
 const _warned = new Set();
@@ -11,6 +11,7 @@ function warnOnce(msg) {
   _warned.add(msg);
   console.warn(`  Warning: ${msg}`);
 }
+import { detectBrandAssets } from './site-config.js';
 import { setMathConfig } from './math.js';
 import { initPythonApi } from './api-python/site.js';
 import { execFile } from 'node:child_process';
@@ -23,20 +24,48 @@ async function getGit() {
   return mod.default;
 }
 
+let _zeroConfigNoted = false;
+
+/**
+ * Zero-config projects: no docslit.json but a docs/ folder with at least one .md file.
+ * Returns the default config ({ name, sidebar: 'auto' }) or null when it does not apply.
+ */
+export async function defaultConfigFor(cwd) {
+  if (await pathExists(path.join(cwd, 'docslit.json'))) return null;
+  try {
+    const entries = await fs.readdir(path.join(cwd, 'docs'), { recursive: true });
+    if (!entries.some((e) => String(e).endsWith('.md'))) return null;
+  } catch {
+    return null;
+  }
+  return { name: titleCase(path.basename(path.resolve(cwd))) || 'Docs', sidebar: 'auto' };
+}
+
+function noteZeroConfig() {
+  if (_zeroConfigNoted) return;
+  _zeroConfigNoted = true;
+  console.log('  \x1b[2mNo docslit.json found: the sidebar is generated automatically from docs/. Create docslit.json or run `docslit init` to customize.\x1b[0m');
+}
+
 export async function loadConfig(cwd) {
   const configPath = path.join(cwd, 'docslit.json');
-  if (!await pathExists(configPath)) {
-    console.error(`  Error: docslit.json not found in ${cwd}`);
-    console.error(`  Run "docslit init" to create a new project.`);
-    process.exit(1);
-  }
-  const raw = await fs.readFile(configPath, 'utf8');
   let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (e) {
-    console.error(`  Error: docslit.json is not valid JSON.`);
-    process.exit(1);
+  if (!await pathExists(configPath)) {
+    parsed = await defaultConfigFor(cwd);
+    if (!parsed) {
+      console.error(`  Error: docslit.json not found in ${cwd}`);
+      console.error(`  Run "docslit init" to create a new project, or add a docs/ folder of .md files (docslit.json is optional).`);
+      process.exit(1);
+    }
+    noteZeroConfig();
+  } else {
+    const raw = await fs.readFile(configPath, 'utf8');
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      console.error(`  Error: docslit.json is not valid JSON.`);
+      process.exit(1);
+    }
   }
   try {
     if (!parsed.attributes || typeof parsed.attributes !== 'object' || Array.isArray(parsed.attributes)) {
@@ -45,6 +74,11 @@ export async function loadConfig(cwd) {
     if (!parsed.editUrl) {
       parsed.editUrl = await detectEditUrl(cwd);
     }
+    if (!parsed.favicon || !parsed.logo) {
+      const found = await detectBrandAssets(cwd);
+      if (!parsed.favicon && found.favicon) parsed.favicon = found.favicon;
+      if (!parsed.logo && found.logo) parsed.logo = found.logo;
+    }
     setMathConfig(parsed.math);
     await initPythonApi(parsed, cwd);
     return await expandAllSidebars(parsed, cwd, { warn: warnOnce });
@@ -52,6 +86,23 @@ export async function loadConfig(cwd) {
     console.error(`  Error: could not load docslit.json: ${e.message}`);
     process.exit(1);
   }
+}
+
+/**
+ * Base URL of the "new issue" form for the "Report an issue" link, or null for no link.
+ * `issueUrl` is a string (used as is), or `true` (derived from a github.com / gitlab.com `editUrl`).
+ */
+export function resolveIssueUrl(config) {
+  const v = config?.issueUrl;
+  if (typeof v === 'string') return v.trim() || null;
+  if (v !== true || typeof config.editUrl !== 'string') return null;
+  const m = config.editUrl.match(/(?:^|[/=@])(github\.com|gitlab\.com)[/:]([^/?#\s]+(?:\/[^/?#\s]+)*?)\/(?:-\/)?(?:blob|tree|edit)\//);
+  if (!m) return null;
+  const repo = m[2].replace(/\.git$/, '');
+  if (!repo.includes('/')) return null;
+  return m[1] === 'github.com'
+    ? `https://github.com/${repo}/issues/new`
+    : `https://gitlab.com/${repo}/-/issues/new`;
 }
 
 export async function detectEditUrl(dir) {
@@ -180,7 +231,9 @@ export async function getChangedDocs(defaultBranch, versionBranch, dir) {
         const oidA = entryA ? await entryA.oid() : null;
         const oidB = entryB ? await entryB.oid() : null;
         if (oidA !== oidB) {
-          changed.push(filepath.replace(/^docs\//, '').replace(/\.md$/, ''));
+          // docs/<id>.agent.md is a rendition of page <id>
+          const id = filepath.replace(/^docs\//, '').replace(/\.md$/, '').replace(/\.agent$/, '');
+          if (!changed.includes(id)) changed.push(id);
         }
       },
     });

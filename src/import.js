@@ -174,7 +174,7 @@ export async function runImport(options) {
   for (const f of all) {
     if (!isMd(f)) continue;
     if (vendor === 'mkdocs') continue; // pages were registered from docs_dir by the adapter
-    if (/^(README|CHANGELOG|LICENSE|CONTRIBUTING|CODE_OF_CONDUCT)\.md$/i.test(f) && vendor === 'mintlify') { imp.report('info', 'file-skipped', `${f} looks like a repository file, not a docs page; skipped.`, { file: f }); continue; }
+    if (/^(README|CHANGELOG|LICENSE|CONTRIBUTING|CODE_OF_CONDUCT|AGENTS|CLAUDE|GEMINI|SECURITY)\.md$/i.test(f) && vendor === 'mintlify') { imp.report('info', 'file-skipped', `${f} looks like a repository file, not a docs page; skipped.`, { file: f }); continue; }
     if (f === 'SUMMARY.md' && vendor === 'gitbook') continue;
     if (isSnippetPath(f)) { snippetFiles.push(f); continue; }
     if ([...(imp.consumedDirs || [])].some((d) => f.startsWith(d + '/'))) continue;
@@ -244,7 +244,7 @@ export async function runImport(options) {
     for (const [srcRel, name] of pending) {
       doneSnippets.add(srcRel);
       const abs = path.join(root, srcRel);
-      if (!(await fs.pathExists(abs))) { imp.report('error', 'snippet-missing', `Snippet "${srcRel}" was not found in the source project.`, { action: 'No reusable written.', fix: 'Add the snippet at docs/_reusables/' + name }); continue; }
+      if (!(await fs.pathExists(abs)) || !imp.inTree(abs)) { imp.report('error', 'snippet-missing', `Snippet "${srcRel}" was not found in the source project.`, { action: 'No reusable written.', fix: 'Add the snippet at docs/_reusables/' + name }); continue; }
       const res = await imp.convertFile(srcRel, { isSnippet: true });
       imp.outFiles.set(`docs/_reusables/${name}`, res.body.endsWith('\n') ? res.body : res.body + '\n');
       imp.stats.snippets++;
@@ -278,7 +278,11 @@ export async function runImport(options) {
 
   // ── global variables / redirects ──
   if (Object.keys(imp.attributes).length) config.attributes = { ...(config.attributes || {}), ...imp.attributes };
-  if (Object.keys(imp.redirects).length) config.redirects = { ...(config.redirects || {}), ...imp.redirects };
+  if (imp.redirectRules.length) {
+    // Patterns and temporary redirects need the array form; exact ones are carried over as rules.
+    const exact = Object.entries({ ...(config.redirects || {}), ...imp.redirects }).map(([source, destination]) => ({ source, destination }));
+    config.redirects = [...exact, ...imp.redirectRules];
+  } else if (Object.keys(imp.redirects).length) config.redirects = { ...(config.redirects || {}), ...imp.redirects };
   if (!config.sidebar && !config.tabs) config.sidebar = 'auto';
   const finalConfig = {};
   for (const k of KEY_ORDER) if (config[k] !== undefined) finalConfig[k] = config[k];

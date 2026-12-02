@@ -51,7 +51,7 @@ export function buildServer(argv, { log = () => {}, cwd = process.cwd(), fetchIm
     const reader = createReader(url, { ...(fetchImpl ? { fetchImpl } : {}) });
     return createMcpServer({
       name: 'docslit-docs-reader', title: `DocsLit docs (${reader.base.host})`, version: PKG_VERSION,
-      instructions: reader.instructions, tools: reader.tools, log,
+      instructions: reader.instructions, tools: reader.tools, resources: reader.resources, prompts: reader.prompts, log,
     });
   }
   const dir = path.resolve(cwd, di !== -1 && argv[di + 1] ? argv[di + 1] : '.');

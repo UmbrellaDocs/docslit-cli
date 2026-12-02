@@ -13,6 +13,7 @@ const MODULES = {
   'init.js': 'init',
   'new-page.js': 'new',
   'deploy.js': 'deploy',
+  'check-a11y.js': 'check',
   'import.js': 'import',
   'validate.js': 'validate',
   'lint.js': 'lint',

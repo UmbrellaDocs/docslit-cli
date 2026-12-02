@@ -45,6 +45,7 @@ function renderComponent(c) {
   lines.push(`- Body: ${body}`);
   if (c.parents?.length) lines.push(`- Parent: ${c.parents.map((t) => `\`${t}\``).join(', ')}`);
   if (c.children?.length) lines.push(`- Children: ${c.children.map((t) => `\`${t}\``).join(', ')}`);
+  if (c.parts?.length) lines.push(`- CSS parts (\`${c.tag}::part(name)\`): ${c.parts.map((x) => `\`${x.name}\``).join(', ')}`);
   const attrs = c.attributes.filter((a) => a.name !== 'theme');
   if (attrs.length) {
     lines.push('- Attributes:');

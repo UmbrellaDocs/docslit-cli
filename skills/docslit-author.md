@@ -112,6 +112,7 @@ Generated from the manifest. "Body" says what goes between the tags.
 Highlighted block for tips, warnings, notes and other asides, with a default icon per type. Pass icon and color for a custom callout. Body supports full Markdown.
 
 - Body: markdown. Callout body. Leave a blank line after the opening tag to use block Markdown (lists, code).
+- CSS parts (`wc-callout::part(name)`): `root`, `icon`, `content`
 - Attributes:
   - `type` (info | tip | warning | error | danger | success | check | note | launch, default `info`): Visual style (and default icon).
   - `title` (string): Heading shown at the top of the callout (inline Markdown). Omit for body-only.
@@ -134,6 +135,7 @@ A custom icon and colour.
 Alias of wc-callout (same attributes and behavior).
 
 - Body: markdown. Alert body.
+- CSS parts (`wc-alert::part(name)`): `root`, `icon`, `content`
 - Attributes:
   - `type` (info | tip | warning | error | danger | success | check | note | launch): Visual style (and default icon).
   - `title` (string): Heading shown at the top.
@@ -213,11 +215,30 @@ Changelog entry. Use label (+ description, tags) for the timeline layout with an
   - `version` (string): Version number for this change.
   - `type` (added | changed | fixed | removed | deprecated | security): Change type badge (boxed layout).
   - `date` (string): Release date (free-form text, boxed layout).
-  - `id` (string): Anchor id. Defaults to a slug of the label.
+  - `id` (string): Anchor id. Defaults to a slug of the label (or date), with -2, -3 for duplicates on the page, added at build time.
+  - `rss-title` (string): Title of this entry in the page RSS feed (needs "url" in docslit.json). Defaults to description, then label.
+  - `rss-description` (string): Plain-text summary of this entry in the RSS feed. Defaults to an excerpt of the entry body.
 
 ```markdown
 <wc-update label="2026-10-29" description="v1.2.0" tags="Feature, Fix">
 New `--json` flag for the `validate` command.
+</wc-update>
+```
+
+#### `wc-update-filter`
+
+Internal, auto-inserted: tag filter buttons for a changelog. DocsLit adds it at build time before the first tagged wc-update when the entries carry 2 or more distinct tags; you do not write it by hand.
+
+- Body: none
+- Attributes: none
+
+```markdown
+<wc-update-filter></wc-update-filter>
+<wc-update label="2026-10-29" tags="Feature">
+Added a flag.
+</wc-update>
+<wc-update label="2026-10-01" tags="Fix">
+Fixed a bug.
 </wc-update>
 ```
 
@@ -293,6 +314,7 @@ Titled box that groups related content.
 Lightweight collapsible section (same behaviour as wc-accordion; use it for nested object properties).
 
 - Body: markdown. Hidden content revealed on expand.
+- CSS parts (`wc-expandable::part(name)`): `summary`, `content`
 - Attributes:
   - `title` (string): Clickable heading that toggles the section (inline Markdown).
   - `description` (string): Smaller text under the title.
@@ -311,6 +333,7 @@ Collapsible FAQ-style item (a real button with aria-expanded; opens when the URL
 
 - Body: markdown. Answer or detail content.
 - Parent: `wc-accordion-group`
+- CSS parts (`wc-accordion::part(name)`): `summary`, `content`
 - Attributes:
   - `title` (string, required): Clickable heading text that toggles the item (inline Markdown).
   - `description` (string): Smaller text under the title.
@@ -386,6 +409,7 @@ A single step inside wc-steps. The title is rendered as light-DOM text at build 
 
 - Body: markdown. Step instructions (full Markdown including code blocks).
 - Parent: `wc-steps`
+- CSS parts (`wc-step::part(name)`): `number`, `title`, `content`
 - Attributes:
   - `title` (string, required): Step heading shown next to the step marker (inline Markdown).
   - `n` (number): Override the auto-generated step number.
@@ -410,6 +434,7 @@ Tabbed content switcher for alternative instructions. Arrow keys, Home and End m
 
 - Body: children. One or more wc-tab elements.
 - Children: `wc-tab`
+- CSS parts (`wc-tabs::part(name)`): `tab-bar`, `tab`, `panel`
 - Attributes:
   - `sync` (string): Sync key. Tab groups on the same page (wc-tabs and wc-code-group) that share a sync value switch together when the reader picks a tab label, and the choice is remembered in localStorage. Tab labels must match across groups.
   - `default-tab` (number, default `0`): Zero-based index of the tab shown first.
@@ -604,6 +629,7 @@ rsync -avz dist/ deploy@{{DOMAIN}}:/var/www/html/
 Syntax-highlighted code with copy button, optional filename header, icon, line numbers, line highlight / focus / diff marks, wrapping and a collapse toggle. Plain fenced code blocks (```lang) are usually preferred and take the same options in the fence meta (```js title="app.js" {1,3-5} lines wrap); use this tag when you want attributes. Shiki notation comments (// [!code ++], [!code --], [!code highlight], [!code focus], [!code error], [!code warning]) are stripped from the display and from Copy. Code annotations: add the `annotate` flag to a fence (```python annotate) and end a comment with (1), (2), ... (or (1)! to hide the comment characters); the ordered list directly after the block holds the notes, shown in a popover when the numbered badge is clicked.
 
 - Body: code. Raw code, shown verbatim (not parsed as Markdown).
+- CSS parts (`wc-code-block::part(name)`): `root`, `header`, `copy-button`
 - Attributes:
   - `language` (string): Highlighting language, e.g. javascript, python, bash, json, html, css. Shown as a label in the header.
   - `filename` (string): Filename or title displayed in the header bar.
@@ -634,6 +660,7 @@ Tabbed group of code snippets (e.g. one per package manager or language). Childr
 
 - Body: children. One or more wc-code-tab elements, or fenced code blocks.
 - Children: `wc-code-tab`, `wc-code-block`
+- CSS parts (`wc-code-group::part(name)`): `root`, `tab-bar`, `tab-content`, `copy-button`
 - Attributes:
   - `sync` (string): Sync key (default "code"). Code groups on the page (and wc-tabs with the same sync key) switch together when the reader picks a tab; tabs match by for= token, label or language (js = javascript), and the choice is remembered in localStorage. Use sync="off" to opt out.
   - `dropdown` (boolean): Replace the tab bar with a language dropdown.
@@ -827,6 +854,9 @@ Lazy-loaded image with click-to-zoom lightbox (keyboard accessible, Escape close
   - `width` (number): Width in pixels.
   - `height` (number): Height in pixels.
   - `no-zoom` (boolean): Disable the click-to-zoom lightbox.
+  - `loading` (string): Loading hint passed to the inner img: "lazy" (default) or "eager". The first content image is set to eager at build time.
+  - `decoding` (string): Decoding hint passed to the inner img: "async" (default), "sync" or "auto".
+  - `fetchpriority` (string): Fetch priority passed to the inner img: "high", "low" or "auto".
 
 ```markdown
 <wc-image src="/images/architecture.png" dark-src="/images/architecture-dark.png" alt="System architecture" width="800" no-zoom></wc-image>
@@ -1192,6 +1222,7 @@ graph LR
 Content card with optional icon, image, call-to-action and callout theme. Links when href is set; a plain box otherwise.
 
 - Body: markdown. Card body text.
+- CSS parts (`wc-card::part(name)`): `image`, `icon`, `title`, `content`, `cta`
 - Attributes:
   - `title` (string): Card heading (inline Markdown).
   - `href` (string): Link destination (page slug or external URL). External links open in a new tab.
@@ -1283,11 +1314,12 @@ Call-to-action button/link with variants, icons and state flags.
 Copyable AI-prompt card with a Copy button and optional open-in-assistant actions.
 
 - Body: text. The prompt text; the Copy button copies it.
+- CSS parts (`wc-prompt::part(name)`): `body`, `description`, `actions`, `copy-button`
 - Attributes:
   - `title` (string, default `AI Prompt`): Header label.
   - `description` (string): Text displayed in the card (inline Markdown). When set, the element body is NOT shown but is what gets copied / sent.
   - `icon` (string): Icon before the title (see wc-icon for accepted values). Default: a sparkle.
-  - `actions` (string): Open-in buttons: comma-separated cursor, claude, chatgpt, or a JSON array that may include custom { "label", "url", "icon" } objects ({prompt} in url is replaced by the URL-encoded prompt). The Copy button is always present.
+  - `actions` (string): Open-in buttons: comma-separated cursor, claude, chatgpt, claude-code (claude://code/new), codex (codex://threads/new), or a JSON array that may include custom { "label", "url", "icon" } objects ({prompt} in url is replaced by the URL-encoded prompt). The Copy button is always present.
   - `single-line` (boolean): Truncate the preview to one line.
   - `hide-prompt` (boolean): Hide the prompt body; show only the header with its actions.
 
@@ -1333,11 +1365,12 @@ Badge/section that marks content as available for a version or role.
 - Body: markdown. Optional content the badge applies to.
 - Attributes:
   - `version` (string): Version the content applies to.
-  - `role` (string): Role the content applies to.
+  - `audience` (string): Audience or user role the content applies to, such as admin.
+  - `role` (string): Older name of audience; prefer audience (role is an ARIA attribute).
   - `show` (boolean): Reserved visibility flag.
 
 ```markdown
-<wc-visibility version="0.2" role="admin"></wc-visibility>
+<wc-visibility version="0.2" audience="admin"></wc-visibility>
 ```
 
 #### `wc-versions`

@@ -240,7 +240,11 @@ class WcTable extends LitElement {
     let n=0;t.querySelectorAll('tbody tr').forEach(tr=>{const hit=!q||tr.textContent.toLowerCase().indexOf(q)>=0;tr.hidden=!hit;if(hit)n++;});
     this._shown=n;
   }
-  updated(){const t=this._native();if(t&&this.maxHeight)this.style.setProperty('--tbl-h',this.maxHeight);}
+  updated(){const t=this._native();if(t&&this.maxHeight)this.style.setProperty('--tbl-h',this.maxHeight);this._scrollA11y();}
+  // A table wider than the page scrolls sideways: make the scroller focusable so keyboard users can scroll it.
+  _scrollA11y(){requestAnimationFrame(()=>{if(!this.renderRoot)return;this.renderRoot.querySelectorAll('.scroll').forEach((s)=>{if(s.scrollWidth>s.clientWidth+1||s.scrollHeight>s.clientHeight+1){s.setAttribute('tabindex','0');s.setAttribute('role','region');s.setAttribute('aria-label','Scrollable table');}else{s.removeAttribute('tabindex');s.removeAttribute('role');s.removeAttribute('aria-label');}});});}
+  firstUpdated(){if(typeof ResizeObserver!=='undefined'){this._ro=new ResizeObserver(()=>this._scrollA11y());this._ro.observe(this);}}
+  disconnectedCallback(){super.disconnectedCallback();if(this._ro){this._ro.disconnect();this._ro=null;}}
   render(){
     const t=this._native();
     if(t){
@@ -471,7 +475,7 @@ class WcApiExamples extends LitElement {
       <div class="section-title">Response samples</div>
       <div class="status-tabs">\${resps.map((r,i)=>html\`<button class="status-tab \${i===this._activeStatus?'active':''} c\${r.code[0]}" @click=\${()=>{this._activeStatus=i;this._activeExample=0;}}>\${r.code}</button>\`)}</div>
       \${content?html\`<div class="meta">Content type: \${content.mediaType}</div>\`:nothing}
-      \${examples.length>1?html\`<div class="example-select"><select @change=\${(e)=>this._activeExample=parseInt(e.target.value)}>\${examples.map((ex,i)=>html\`<option value="\${i}" ?selected=\${i===this._activeExample}>\${ex.summary||ex.name}</option>\`)}</select></div>\`:nothing}
+      \${examples.length>1?html\`<div class="example-select"><select aria-label="Response example" @change=\${(e)=>this._activeExample=parseInt(e.target.value)}>\${examples.map((ex,i)=>html\`<option value="\${i}" ?selected=\${i===this._activeExample}>\${ex.summary||ex.name}</option>\`)}</select></div>\`:nothing}
       \${ex?.value!==undefined?html\`<pre class="code">\${typeof ex.value==='string'?ex.value:JSON.stringify(ex.value,null,2)}</pre>\`:html\`<div class="empty">No example available</div>\`}
     \`;
   }
@@ -484,7 +488,7 @@ class WcApiExamples extends LitElement {
     return html\`
       <div class="section-title">Request body</div>
       \${rb.mediaType?html\`<div class="meta">Content type: \${rb.mediaType}</div>\`:nothing}
-      \${examples.length>1?html\`<div class="example-select"><select @change=\${(e)=>this._activeReqExample=parseInt(e.target.value)}>\${examples.map((ex,i)=>html\`<option value="\${i}" ?selected=\${i===this._activeReqExample}>\${ex.summary||ex.name}</option>\`)}</select></div>\`:nothing}
+      \${examples.length>1?html\`<div class="example-select"><select aria-label="Request example" @change=\${(e)=>this._activeReqExample=parseInt(e.target.value)}>\${examples.map((ex,i)=>html\`<option value="\${i}" ?selected=\${i===this._activeReqExample}>\${ex.summary||ex.name}</option>\`)}</select></div>\`:nothing}
       \${ex?.value!==undefined?html\`<pre class="code">\${typeof ex.value==='string'?ex.value:JSON.stringify(ex.value,null,2)}</pre>\`:nothing}
     \`;
   }
@@ -553,7 +557,7 @@ class WcRunnableEndpoint extends LitElement {
     const methods=['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'];
     return html\`<div class="wrap">
       <div class="toolbar">
-        <select @change=\${e=>this._method=e.target.value} .value=\${this._method}>\${methods.map(m=>html\`<option value="\${m}" ?selected=\${this._method===m}>\${m}</option>\`)}</select>
+        <select aria-label="HTTP method" @change=\${e=>this._method=e.target.value} .value=\${this._method}>\${methods.map(m=>html\`<option value="\${m}" ?selected=\${this._method===m}>\${m}</option>\`)}</select>
         <input type="text" placeholder="https://api.example.com/endpoint" .value=\${this._url} @input=\${e=>this._url=e.target.value} />
         <button class="send" @click=\${this._send.bind(this)} ?disabled=\${this._loading||!this._url}>\${this._loading?'Sending…':'Send'}</button>
       </div>

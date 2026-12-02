@@ -53,8 +53,8 @@ class WcCard extends LitElement {
     const row=this.horizontal||this.iconPosition==='left';
     const pos=this.img?('img-'+(this.imgPosition||'top')):'';
     const cls='card '+pos+(this.type?' typed':'');
-    const inner=html\`<div class="inner \${row?'row':''}">\${hasIcon?html\`<div class="ico" aria-hidden="true"><slot name="icon">\${legacy}</slot></div>\`:nothing}<div class="text">\${this.title?html\`<div class="title">\${unsafeHTML(_titleMd(this.title))}</div>\`:nothing}<div class="body"><slot></slot></div>\${this.cta?html\`<span class="cta">\${this.cta} <span aria-hidden="true">→</span></span>\`:nothing}</div></div>\`;
-    const pic=this.img?html\`<img class="pic" src=\${this.img} alt="" loading="lazy" decoding="async">\`:nothing;
+    const inner=html\`<div class="inner \${row?'row':''}">\${hasIcon?html\`<div class="ico" part="icon" aria-hidden="true"><slot name="icon">\${legacy}</slot></div>\`:nothing}<div class="text">\${this.title?html\`<div class="title" part="title">\${unsafeHTML(_titleMd(this.title))}</div>\`:nothing}<div class="body" part="content"><slot></slot></div>\${this.cta?html\`<span class="cta" part="cta">\${this.cta} <span aria-hidden="true">→</span></span>\`:nothing}</div></div>\`;
+    const pic=this.img?html\`<img class="pic" part="image" src=\${this.img} alt="" loading="lazy" decoding="async">\`:nothing;
     const arrow=showArrow?html\`<span class="arrow" aria-hidden="true">↗</span>\`:nothing;
     return this.href?html\`<a class="\${cls}" href="\${this.href}" target=\${ext?'_blank':nothing} rel=\${ext?'noopener':nothing}>\${pic}\${inner}\${arrow}</a>\`:html\`<div class="\${cls}">\${pic}\${inner}</div>\`;
   }
@@ -126,13 +126,13 @@ class WcButton extends LitElement {
     .outline:hover{background:var(--surface2,#1a1a1a)}
     .ghost{background:transparent;color:var(--text2,#a0a0a0)}
     .ghost:hover{color:var(--text,#f0f0f0);background:var(--surface2,#1a1a1a)}
-    .danger{background:color-mix(in srgb,var(--c) 15%,transparent);color:color-mix(in srgb,var(--c) 65%,var(--text,#f0f0f0));border-color:color-mix(in srgb,var(--c) 30%,transparent)}
+    .danger{background:color-mix(in srgb,var(--c) 15%,transparent);color:color-mix(in srgb,var(--c) 55%,var(--text,#f0f0f0));border-color:color-mix(in srgb,var(--c) 30%,transparent)}
     .danger:hover{background:color-mix(in srgb,var(--c) 25%,transparent)}
     .none{background:var(--surface2,#1a1a1a);color:var(--text,#f0f0f0);border-color:var(--border,#2a2a2a)}
     .none:hover{border-color:var(--border2,#3a3a3a)}
-    .outlined{background:transparent !important;color:color-mix(in srgb,var(--c) 65%,var(--text,#f0f0f0));border-color:var(--c)}
+    .outlined{background:transparent !important;color:color-mix(in srgb,var(--c) 55%,var(--text,#f0f0f0));border-color:var(--c)}
     .outlined:hover{background:color-mix(in srgb,var(--c) 12%,transparent) !important}
-    .minimal{background:color-mix(in srgb,var(--c) 10%,transparent) !important;color:color-mix(in srgb,var(--c) 65%,var(--text,#f0f0f0));border-color:transparent}
+    .minimal{background:color-mix(in srgb,var(--c) 10%,transparent) !important;color:color-mix(in srgb,var(--c) 55%,var(--text,#f0f0f0));border-color:transparent}
     .minimal:hover{background:color-mix(in srgb,var(--c) 20%,transparent) !important}
     .isactive{box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 40%,transparent)}
     .off{opacity:.5;cursor:not-allowed;pointer-events:none}
@@ -182,7 +182,7 @@ class WcPrompt extends LitElement {
     let list=[];
     if(raw[0]==='['){try{list=JSON.parse(raw);}catch(e){list=[];}}else list=raw.split(',').map(s=>s.trim()).filter(Boolean);
     const p=encodeURIComponent(this._text());
-    const known={cursor:{label:'Open in Cursor',url:'https://cursor.com/link/prompt?text='+p},claude:{label:'Open in Claude',url:'https://claude.ai/new?q='+p},chatgpt:{label:'Open in ChatGPT',url:'https://chatgpt.com/?q='+p}};
+    const known={cursor:{label:'Open in Cursor',url:'https://cursor.com/link/prompt?text='+p},claude:{label:'Open in Claude',url:'https://claude.ai/new?q='+p},chatgpt:{label:'Open in ChatGPT',url:'https://chatgpt.com/?q='+p},'claude-code':{label:'Open in Claude Code',url:'claude://code/new?q='+p,app:true},codex:{label:'Open in Codex',url:'codex://threads/new?prompt='+p,app:true}};
     const out=[];
     for(const a of list){
       if(typeof a==='string'){if(known[a])out.push(known[a]);}
@@ -196,7 +196,7 @@ class WcPrompt extends LitElement {
   render(){
     const hasDesc=!!this.description;
     const showBody=!this.hidePrompt;
-    return html\`<div class="wrap \${showBody?'':'nobody'}"><div class="header"><span class="label"><span class="ico" aria-hidden="true">\${this.icon?html\`<slot name="icon"></slot>\`:'✦'}</span>\${this.title||'AI Prompt'}</span><span class="acts">\${this._acts().map(a=>html\`<a class="btn" href=\${a.url} target="_blank" rel="noopener noreferrer">\${a.label}</a>\`)}<button type="button" class="btn \${this._copied?'copied':''}" @click=\${this._copy.bind(this)} aria-label="Copy prompt to clipboard">\${this._copied?'✓ Copied':'Copy'}</button></span></div>\${showBody?html\`<div class="body \${this.singleLine?'single':''}">\${hasDesc?unsafeHTML(_inlineMd(this.description)):html\`<slot></slot>\`}</div>\`:nothing}\${(hasDesc||!showBody)?html\`<div class="src"><slot></slot></div>\`:nothing}</div><span aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">\${this._copied?'Copied to clipboard':''}</span>\`;
+    return html\`<div class="wrap \${showBody?'':'nobody'}"><div class="header"><span class="label"><span class="ico" aria-hidden="true">\${this.icon?html\`<slot name="icon"></slot>\`:'✦'}</span>\${this.title||'AI Prompt'}</span><span class="acts" part="actions">\${this._acts().map(a=>html\`<a class="btn" href=\${a.url} target=\${a.app?nothing:'_blank'} rel=\${a.app?nothing:'noopener noreferrer'}>\${a.label}</a>\`)}<button type="button" part="copy-button" class="btn \${this._copied?'copied':''}" @click=\${this._copy.bind(this)} aria-label="Copy prompt to clipboard">\${this._copied?'✓ Copied':'Copy'}</button></span></div>\${showBody?html\`<div part="body\${hasDesc?' description':''}" class="body \${this.singleLine?'single':''}">\${hasDesc?unsafeHTML(_inlineMd(this.description)):html\`<slot></slot>\`}</div>\`:nothing}\${(hasDesc||!showBody)?html\`<div class="src"><slot></slot></div>\`:nothing}</div><span aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">\${this._copied?'Copied to clipboard':''}</span>\`;
   }
 }
 customElements.define('wc-prompt',_lazy(WcPrompt));

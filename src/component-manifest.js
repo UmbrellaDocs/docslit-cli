@@ -12,6 +12,7 @@
  *     attributes: [{ name, type, description, required?, default?, values? }],
  *     content: 'markdown' | 'text' | 'code' | 'json' | 'mermaid' | 'asciidoc' | 'children' | 'none',
  *     contentDescription: string,
+ *     parts?: [{ name, description }]  (Shadow DOM ::part() names; style from custom CSS as `wc-card::part(title)`)
  *     parents?: [tag], children?: [tag], selfClosing?: boolean,
  *     selfClosingWith?: attribute that makes the `<tag ... />` form valid (wc-var value), example: string }
  */
@@ -56,10 +57,26 @@ function attr(name, type, description, opts = {}) {
   return { name, type, description, ...opts };
 }
 
+// Shadow DOM parts exposed through `::part()`. Names follow Mintlify's data-component-part values.
+const part = (name, description) => ({ name, description });
+const ACCORDION_PARTS = [part('summary', 'Clickable header row (icon, title, description, chevron).'), part('content', 'Collapsible body.')];
+const PARTS = {
+  'wc-card': [part('image', 'Cover image (img attribute).'), part('icon', 'Icon wrapper.'), part('title', 'Title text.'), part('content', 'Body content.'), part('cta', 'Call-to-action label (cta attribute).')],
+  'wc-code-block': [part('root', 'Outer wrapper of the whole block.'), part('header', 'Header bar with filename and language (only when present).'), part('copy-button', 'Copy button.')],
+  'wc-code-group': [part('root', 'Outer wrapper.'), part('tab-bar', 'Bar holding the tabs (or language dropdown) and actions.'), part('tab-content', 'Each code panel.'), part('copy-button', 'Copy button.')],
+  'wc-callout': [part('root', 'Outer box.'), part('icon', 'Icon wrapper (absent when icon="none").'), part('content', 'Title and body.')],
+  'wc-alert': [part('root', 'Outer box.'), part('icon', 'Icon wrapper (absent when icon="none").'), part('content', 'Title and body.')],
+  'wc-tabs': [part('tab-bar', 'Bar holding the tab buttons.'), part('tab', 'Each tab button.'), part('panel', 'Active tab panel.')],
+  'wc-accordion': ACCORDION_PARTS,
+  'wc-expandable': ACCORDION_PARTS,
+  'wc-step': [part('number', 'Step number or icon circle.'), part('title', 'Step title.'), part('content', 'Step body.')],
+  'wc-prompt': [part('body', 'Prompt text area (also "description" when a description is set).'), part('description', 'Same element as body, present only when a description attribute is set.'), part('actions', 'Wrapper for action links and the copy button.'), part('copy-button', 'Copy button.')],
+};
+
 function def(tag, category, description, attributes, content, contentDescription, example, extra = {}) {
   const attrs = [...attributes];
   if (THEMED.has(tag) && !attrs.some((x) => x.name === 'theme')) attrs.push({ ...THEME_ATTR });
-  return { tag, category, description, attributes: attrs, content, contentDescription, ...extra, example };
+  return { tag, category, description, attributes: attrs, content, contentDescription, ...(PARTS[tag] ? { parts: PARTS[tag] } : {}), ...extra, example };
 }
 
 const MANIFEST = [
@@ -147,11 +164,25 @@ Version 2.0 is now available.
       attr('version', 'string', 'Version number for this change.'),
       attr('type', 'string', 'Change type badge (boxed layout).', { values: ['added', 'changed', 'fixed', 'removed', 'deprecated', 'security'] }),
       attr('date', 'string', 'Release date (free-form text, boxed layout).'),
-      attr('id', 'string', 'Anchor id. Defaults to a slug of the label.'),
+      attr('id', 'string', 'Anchor id. Defaults to a slug of the label (or date), with -2, -3 for duplicates on the page, added at build time.'),
+      attr('rss-title', 'string', 'Title of this entry in the page RSS feed (needs "url" in docslit.json). Defaults to description, then label.'),
+      attr('rss-description', 'string', 'Plain-text summary of this entry in the RSS feed. Defaults to an excerpt of the entry body.'),
     ],
     'markdown', 'Description of the change.',
     `<wc-update label="2026-10-29" description="v1.2.0" tags="Feature, Fix">
 New \`--json\` flag for the \`validate\` command.
+</wc-update>`),
+
+  def('wc-update-filter', 'callouts',
+    'Internal, auto-inserted: tag filter buttons for a changelog. DocsLit adds it at build time before the first tagged wc-update when the entries carry 2 or more distinct tags; you do not write it by hand.',
+    [],
+    'none', 'No content. It reads the tags attribute of the sibling wc-update elements.',
+    `<wc-update-filter></wc-update-filter>
+<wc-update label="2026-10-29" tags="Feature">
+Added a flag.
+</wc-update>
+<wc-update label="2026-10-01" tags="Fix">
+Fixed a bug.
 </wc-update>`),
 
   // ── Layout ───────────────────────────────────────────────────────────────
@@ -561,6 +592,9 @@ rsync -avz dist/ deploy@{{DOMAIN}}:/var/www/html/
       attr('width', 'number', 'Width in pixels.'),
       attr('height', 'number', 'Height in pixels.'),
       attr('no-zoom', 'boolean', 'Disable the click-to-zoom lightbox.'),
+      attr('loading', 'string', 'Loading hint passed to the inner img: "lazy" (default) or "eager". The first content image is set to eager at build time.'),
+      attr('decoding', 'string', 'Decoding hint passed to the inner img: "async" (default), "sync" or "auto".'),
+      attr('fetchpriority', 'string', 'Fetch priority passed to the inner img: "high", "low" or "auto".'),
     ],
     'none', 'No content.',
     `<wc-image src="/images/architecture.png" dark-src="/images/architecture-dark.png" alt="System architecture" width="800" no-zoom></wc-image>`),
@@ -886,7 +920,7 @@ Go from zero to a live site in minutes.
       attr('title', 'string', 'Header label.', { default: 'AI Prompt' }),
       attr('description', 'string', 'Text displayed in the card (inline Markdown). When set, the element body is NOT shown but is what gets copied / sent.'),
       attr('icon', 'string', 'Icon before the title (see wc-icon for accepted values). Default: a sparkle.'),
-      attr('actions', 'string', 'Open-in buttons: comma-separated cursor, claude, chatgpt, or a JSON array that may include custom { "label", "url", "icon" } objects ({prompt} in url is replaced by the URL-encoded prompt). The Copy button is always present.'),
+      attr('actions', 'string', 'Open-in buttons: comma-separated cursor, claude, chatgpt, claude-code (claude://code/new), codex (codex://threads/new), or a JSON array that may include custom { "label", "url", "icon" } objects ({prompt} in url is replaced by the URL-encoded prompt). The Copy button is always present.'),
       attr('single-line', 'boolean', 'Truncate the preview to one line.'),
       attr('hide-prompt', 'boolean', 'Hide the prompt body; show only the header with its actions.'),
     ],
@@ -1022,11 +1056,12 @@ Nested explanation text.
     'Badge/section that marks content as available for a version or role.',
     [
       attr('version', 'string', 'Version the content applies to.'),
-      attr('role', 'string', 'Role the content applies to.'),
+      attr('audience', 'string', 'Audience or user role the content applies to, such as admin.'),
+      attr('role', 'string', 'Older name of audience; prefer audience (role is an ARIA attribute).'),
       attr('show', 'boolean', 'Reserved visibility flag.'),
     ],
     'markdown', 'Optional content the badge applies to.',
-    `<wc-visibility version="0.2" role="admin"></wc-visibility>`),
+    `<wc-visibility version="0.2" audience="admin"></wc-visibility>`),
 
   def('wc-versions', 'utility',
     'Version switcher that shows one wc-version child at a time.',

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { pathExists } from './fs-helpers.js';
+import { translateCssHooks } from './css-hooks.js';
 import { createServer } from 'http';
 import { WebSocketServer } from 'ws';
 import chokidar from 'chokidar';
@@ -14,11 +15,11 @@ import { pageClientInfo, withApiTab } from './nav-chrome.js';
 import { parseDoc } from './markdown.js';
 import { sidebarLabel } from './sidebar.js';
 import { katexDistDir } from './math.js';
-import { parseFrontmatter } from './frontmatter.js';
+import { parseFrontmatter, titleFromMarkdown } from './frontmatter.js';
 import { renderShell } from './template.js';
 import { resolveSiteTheme, parseThemeConfig } from './themes.js';
 import { initHighlighter } from './highlighter.js';
-import { normalizeBasePath, logoFiles } from './site-config.js';
+import { normalizeBasePath, logoFiles, monogramSvg, monogramAccent } from './site-config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -87,8 +88,8 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
       const mdPath = path.join(cwd, 'docs', `${id}.md`);
       try {
         const raw = await fs.readFile(mdPath, 'utf8');
-        const { data } = parseFrontmatter(raw);
-        const label = sidebarLabel(data);
+        const { data, content } = parseFrontmatter(raw);
+        const label = sidebarLabel(data.title ? data : { ...data, title: titleFromMarkdown(content) });
         if (label) map[id] = label;
         const nm = pageNavMeta(data);
         if (Object.keys(nm).length) nmap[id] = nm;
@@ -412,8 +413,24 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
   // KaTeX CSS + fonts (math is rendered at build/parse time; only the stylesheet is client-side)
   app.use('/katex', express.static(katexDistDir()));
 
-  // Serve favicon assets from src/assets/
-  app.use(express.static(path.join(__dirname, 'assets')));
+  // Generated monogram favicon (when none is configured or detected)
+  app.get('/favicon.svg', (req, res, next) => {
+    if (config.favicon) return next();
+    res.type('image/svg+xml').send(monogramSvg(config.name, monogramAccent(siteTheme)));
+  });
+
+  // Custom stylesheet, with Mintlify-style CSS hooks translated like the build does
+  if (config.css) {
+    const cssRel = path.posix.normalize(String(config.css).replace(/\\/g, '/').replace(/^\/+/, ''));
+    const cssFile = path.resolve(cwd, cssRel);
+    app.get('/' + cssRel, async (req, res, next) => {
+      if (!cssFile.startsWith(cwd + path.sep)) return next();
+      try {
+        const text = await fs.readFile(cssFile, 'utf8');
+        res.type('text/css').send(config.cssHooks === false ? text : translateCssHooks(text));
+      } catch { next(); }
+    });
+  }
 
   // Serve custom user components
   app.use('/components', express.static(path.join(cwd, 'components')));
@@ -421,7 +438,7 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
   // Configured logo files live at the project root (build copies them to the same relative path).
   app.use((req, res, next) => {
     const rel = req.path.replace(/^\//, '');
-    if (!logoFiles(config).some((f) => f.replace(/^\/+/, '') === rel)) return next();
+    if (![...logoFiles(config), ...(config.favicon ? [config.favicon] : [])].some((f) => f.replace(/^\/+/, '') === rel)) return next();
     const resolved = path.resolve(cwd, rel);
     if (!resolved.startsWith(cwd + path.sep) || !existsSync(resolved)) return next();
     res.sendFile(resolved);

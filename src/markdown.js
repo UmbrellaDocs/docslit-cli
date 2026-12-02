@@ -1,4 +1,4 @@
-import matter from './frontmatter.js';
+import matter, { titleFromMarkdown } from './frontmatter.js';
 import { preprocessDoc, assertNoPreprocessErrors } from './preprocess.js';
 import { renderMarkdown } from './unified.js';
 import { ensureLangs } from './highlighter.js';
@@ -16,6 +16,13 @@ function getVersionSlug(meta, opts) {
 
 export async function parseDoc(rawContent, opts = {}) {
   const { data: meta, content: rawBody } = matter(rawContent);
+  // The H1 fills in a missing title for navigation and <title>, but it is not
+  // authored frontmatter, so it stays out of the Markdown copy (see below).
+  let derivedTitle = false;
+  if (!(typeof meta.title === 'string' ? meta.title.trim() : meta.title)) {
+    const h1 = titleFromMarkdown(rawBody);
+    if (h1) { meta.title = h1; derivedTitle = true; }
+  }
   // Python API reference: `::: id` directives and [text][pkg.Obj] links (no-op unless python.packages is set)
   const body = hasPythonApi() ? expandPythonApi(rawBody, {
     warn: typeof opts.onWarning === 'function' ? (w) => opts.onWarning({ ...w, file: opts.pagePath || null, line: w.line + (rawContent.split('\n').length - rawBody.split('\n').length) }) : null,
@@ -52,8 +59,13 @@ export async function parseDoc(rawContent, opts = {}) {
   };
   const html = await renderMarkdown(preprocess.content, preprocess.passBlocks || [], renderMeta);
   const mdSource = cleanNotationForMarkdown(preprocess.agentContent ?? preprocess.content);
-  const preprocessedMarkdown = Object.keys(meta || {}).length
-    ? matter.stringify(mdSource, meta)
+  let authoredMeta = meta || {};
+  if (derivedTitle) {
+    const { title: _derived, ...rest } = authoredMeta;
+    authoredMeta = rest;
+  }
+  const preprocessedMarkdown = Object.keys(authoredMeta).length
+    ? matter.stringify(mdSource, authoredMeta)
     : mdSource;
   return { meta, html, preprocess, preprocessedMarkdown };
 }

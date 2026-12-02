@@ -22,6 +22,8 @@ wc-step:is(:not(:defined),[data-dl-defer])::before { content: ''; position: abso
 /* host spacing: the global reset (margin/padding 0) beats :host rules, so spacing lives here */
 wc-tiles, wc-accordion-group, wc-update { margin-bottom: 20px; }
 wc-update > :first-child { margin-top: 0 !important; }
+wc-update[hidden] { display: none; }
+wc-update-filter:is(:not(:defined),[data-dl-defer]) { display: block; min-height: 30px; }
 wc-image { display: block; margin: 1rem 0; }
 wc-responses, wc-playground { display: block; margin-bottom: 20px; }
 wc-api-examples { display: block; margin-bottom: 24px; }
@@ -54,9 +56,10 @@ wc-table .table-wrap { overflow: visible; margin: 0; }
 /* ── scroll walkthrough ── */
 .wt-file { font-family: var(--font-mono, monospace); font-size: 13px; line-height: 1.65; color: var(--code-text, #e2e8f0); padding: 12px 0; white-space: pre; background: var(--code-bg, #161616); }
 .wt-file[hidden] { display: none; }
-.wt-file .wl { display: block; min-height: 1.65em; padding-right: 16px; transition: opacity .2s, background .2s; }
+.wt-file .wl { display: block; min-height: 1.65em; padding-right: 16px; transition: color .2s, background .2s; }
 .wt-file .wl::before, .wt-inline .wl::before { content: attr(data-n); display: inline-block; width: 3em; padding-right: 1.1em; text-align: right; color: var(--text3); user-select: none; }
-.wt-file .wl.dim { opacity: .35; }
+.wt-file .wl.dim, :root .wt-file .wl.dim span { color: var(--text3) !important; }
+wc-walkthrough-step[dimmed] :is(p, li, strong, em, a, code) { color: var(--text3); }
 .wt-file .wl.hl { background: var(--accent-dim2); }
 html.light .wt-file .line span, html.light .wt-inline .line span { color: var(--shiki-light) !important; }
 .wt-inline { display: none; margin: 10px 0 4px; border: 1px solid var(--border); border-radius: var(--r-md,8px); overflow: hidden; background: var(--code-bg, #161616); }

@@ -374,3 +374,74 @@ describe('runValidation: Python API reference', () => {
     for (const i of r.issues.filter((x) => x.code === 'api-render')) expect(i.level).toBe('warning');
   });
 });
+
+describe('agent renditions', () => {
+  let dir;
+  beforeAll(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'docslit-validate-agent-'));
+    await fs.outputJson(path.join(dir, 'docslit.json'), { name: 'Fixture', sidebar: [{ group: 'G', pages: ['a'] }] });
+    await fs.outputFile(path.join(dir, 'docs/a.md'), '---\ntitle: A\n---\n\n# A\n');
+    await fs.outputFile(path.join(dir, 'docs/a.agent.md'), 'agent body\n');
+    await fs.outputFile(path.join(dir, 'docs/gone.agent.md'), 'agent body\n');
+  });
+  afterAll(async () => { await fs.remove(dir); });
+
+  it('warns about a rendition without a page and does not treat renditions as pages', async () => {
+    const r = await runValidation(dir);
+    const hits = r.issues.filter((i) => i.code === 'agent-rendition-orphaned');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ level: 'warning', file: path.join('docs', 'gone.agent.md') });
+    expect(hits[0].fix).toContain('gone.md');
+    expect(r.issues.some((i) => i.code === 'orphan-page')).toBe(false);
+    expect(r.summary.pages).toBe(1);
+  });
+});
+
+describe('skill validation', () => {
+  let dir;
+  beforeAll(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'docslit-validate-skill-'));
+    await fs.outputJson(path.join(dir, 'docslit.json'), { name: 'Fixture', sidebar: [{ group: 'G', pages: ['a'] }] });
+    await fs.outputFile(path.join(dir, 'docs/a.md'), '---\ntitle: A\n---\n\n# A\n');
+    await fs.outputFile(path.join(dir, 'skills/good/SKILL.md'), '---\nname: good\ndescription: ok\n---\n');
+    await fs.outputFile(path.join(dir, 'skills/bad/SKILL.md'), '---\nname: other\ndescription: ok\n---\n');
+  });
+  afterAll(async () => { await fs.remove(dir); });
+
+  it('reports skill-invalid for a skill that would be skipped', async () => {
+    const r = await runValidation(dir);
+    const hits = r.issues.filter((i) => i.code === 'skill-invalid');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ level: 'warning', file: path.join('skills', 'bad', 'SKILL.md') });
+    expect(hits[0].fix).toBeTruthy();
+  });
+});
+
+describe('redirect validation', () => {
+  let dir;
+  beforeAll(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'docslit-validate-redir-'));
+    await fs.outputJson(path.join(dir, 'docslit.json'), {
+      name: 'Fixture', basePath: '/docs', sidebar: [{ group: 'G', pages: ['a'] }],
+      redirects: [
+        { source: '/ok/:s*', destination: '/a/:s*' },
+        { source: '/bad/*/x', destination: '/a' },
+        { source: '/fine', destination: '/docs/a' },
+        { source: '/gone', destination: '/missing-page' },
+      ],
+    });
+    await fs.outputFile(path.join(dir, 'docs/a.md'), '---\ntitle: A\n---\n\n# A\n');
+  });
+  afterAll(async () => { await fs.remove(dir); });
+
+  it('reports invalid rules and unknown exact targets', async () => {
+    const r = await runValidation(dir);
+    const invalid = r.issues.filter((i) => i.code === 'redirect-invalid');
+    expect(invalid).toHaveLength(1);
+    expect(invalid[0]).toMatchObject({ level: 'warning', file: 'docslit.json' });
+    expect(invalid[0].fix).toBeTruthy();
+    const missing = r.issues.filter((i) => i.code === 'redirect-target-missing');
+    expect(missing).toHaveLength(1);
+    expect(missing[0].message).toContain('/missing-page');
+  });
+});

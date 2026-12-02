@@ -33,6 +33,33 @@
       ],
       "description": "Base URL for \"edit this page\" links. Auto-detected from the git remote when omitted."
     },
+    "seo": {
+      "type": "object",
+      "description": "Search engine and social metadata options.",
+      "properties": {
+        "titleTemplate": {
+          "type": "string",
+          "description": "Template for the browser/document title. %s is the page title and %site% the site name, for example \"%s | Acme Docs\". Default: \"<page title> — <site name>\". A page's headline frontmatter still takes precedence."
+        },
+        "organization": {
+          "type": "object",
+          "description": "Organization published in the page JSON-LD (schema.org publisher).",
+          "properties": {
+            "name": { "type": "string", "description": "Organization name. Defaults to the site name." },
+            "url": { "type": "string", "description": "Organization URL. Defaults to the site url." }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "issueUrl": {
+      "oneOf": [
+        { "type": "string" },
+        { "type": "boolean" }
+      ],
+      "description": "Adds a \"Report an issue\" link next to \"Edit this page\". A string is the base URL of a new-issue form (for example https://github.com/org/repo/issues/new). true derives it from editUrl when that points at github.com or gitlab.com. The form opens prefilled with the page title and URL. Default: no link."
+    },
     "sidebar": {
       "description": "Sidebar navigation. An array of groups, or the string \"auto\" to generate the whole sidebar from the docs/ folder.",
       "oneOf": [
@@ -211,12 +238,17 @@
       "type": "string",
       "description": "Path (relative to the project root) of a custom stylesheet copied to the build output and linked after the theme CSS."
     },
+    "cssHooks": {
+      "type": "boolean",
+      "default": true,
+      "description": "Translate Mintlify-style CSS hooks in the custom stylesheet (for example #sidebar, #navbar, .toc) to match DocsLit's markup. Only selectors are rewritten. Set false to copy the stylesheet unchanged."
+    },
     "favicon": {
       "type": "string",
-      "description": "Path to a favicon file in the project, or an http(s) URL. Defaults to the bundled DocsLit favicon."
+      "description": "Path to a favicon file in the project, or an http(s) URL. When omitted, favicon.svg, favicon.ico or favicon.png is looked up at the project root, then in docs/assets, assets, public and images. If none is found, a generated monogram favicon (first letter of the site name) is used."
     },
     "logo": {
-      "description": "Logo: a path string, or { light, dark, href, text, height } for light/dark wordmarks (the site name is then not repeated beside it).",
+      "description": "Logo: a path string, or { light, dark, href, text, height } for light/dark wordmarks (the site name is then not repeated beside it). When omitted, logo.svg or logo.png (plus logo-dark.svg or logo-dark.png for the dark variant) is looked up at the project root, then in docs/assets, assets, public and images.",
       "oneOf": [
         {
           "type": "string"
@@ -248,6 +280,45 @@
       "type": "boolean",
       "description": "Set to true to generate an Open Graph image for every page (off by default; same as build.ogImages: true or `docslit build --og-images`). Pages can opt out individually with ogImage: false in frontmatter."
     },
+    "agents": {
+      "type": "object",
+      "description": "Settings for AI agents and crawlers.",
+      "properties": {
+        "markdownFrontmatter": {
+          "type": "boolean",
+          "description": "Add title, description, url, updated (from git) and tokens to the frontmatter of each generated .md copy (off by default)."
+        },
+        "webmcp": {
+          "type": "boolean",
+          "default": false,
+          "description": "Experimental: register documentation tools with the browser's WebMCP API (document.modelContext) so in-browser AI agents can search and read the docs. Chrome and Edge only, behind a flag or origin trial."
+        },
+        "skills": {
+          "type": "boolean",
+          "description": "Publish the project's skills/<name>/SKILL.md files and a generated skill.md for agents (.well-known/agent-skills). On by default; set to false to disable."
+        },
+        "llms": {
+          "type": "object",
+          "description": "Size limits for llms.txt and llms-full.txt on large sites.",
+          "properties": {
+            "fullMaxChars": { "type": "integer", "minimum": 0, "default": 4000000, "description": "Maximum characters in llms-full.txt. Pages are added in order and the file stops at a page boundary with a truncation note when the next page would exceed it. 0 means no limit." },
+            "indexMaxChars": { "type": "integer", "minimum": 0, "default": 100000, "description": "Maximum characters in llms.txt. Past it, llms.txt becomes a list of sub-indexes (llms/<section>.txt) with one per section, split further into parts when a section is still too large. 0 means never split." }
+          },
+          "additionalProperties": false
+        },
+        "contentSignals": {
+          "type": "object",
+          "description": "Content-Signal preferences written to robots.txt for every crawler. Omitted keys are left out of the signal.",
+          "properties": {
+            "search": { "type": "boolean", "description": "Allow content to be indexed for search." },
+            "aiInput": { "type": "boolean", "description": "Allow content to be used as input for AI answers (retrieval, grounding)." },
+            "aiTrain": { "type": "boolean", "description": "Allow content to be used to train AI models." }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "analytics": {
       "type": "object",
       "description": "Analytics snippet preset injected into every page.",
@@ -259,9 +330,14 @@
             "fathom",
             "ga4",
             "google",
-            "posthog"
+            "posthog",
+            "clarity",
+            "hotjar",
+            "segment",
+            "mixpanel",
+            "amplitude"
           ],
-          "description": "Analytics provider. \"google\" is an alias of \"ga4\"."
+          "description": "Analytics provider. \"google\" is an alias of \"ga4\". Segment, Mixpanel and Amplitude record a page view on every client-side navigation; Clarity and Hotjar track history changes themselves."
         },
         "domain": {
           "type": "string",
@@ -269,7 +345,7 @@
         },
         "siteId": {
           "type": "string",
-          "description": "Provider site id (fathom site id; plausible domain fallback; ga4 measurement id fallback; posthog key fallback)."
+          "description": "Provider site id (fathom site id; plausible domain fallback; fallback for the ga4 measurement id, posthog/amplitude key, clarity project id, hotjar numeric site id, segment write key and mixpanel token)."
         },
         "src": {
           "type": "string",
@@ -281,7 +357,28 @@
         },
         "apiKey": {
           "type": "string",
-          "description": "PostHog project API key."
+          "description": "PostHog project API key, or Amplitude API key."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Microsoft Clarity project ID."
+        },
+        "writeKey": {
+          "type": "string",
+          "description": "Segment source write key."
+        },
+        "token": {
+          "type": "string",
+          "description": "Mixpanel project token."
+        },
+        "apiHost": {
+          "type": "string",
+          "description": "Mixpanel API host, for example https://api-eu.mixpanel.com for EU data residency. Passed as api_host."
+        },
+        "serverZone": {
+          "type": "string",
+          "enum": ["US", "EU"],
+          "description": "Amplitude data residency zone. Defaults to US."
         },
         "host": {
           "type": "string",
@@ -688,11 +785,39 @@
       "additionalProperties": true
     },
     "redirects": {
-      "type": "object",
-      "description": "Site-level redirects: old path -> new path or absolute URL. Emitted as meta-refresh stubs plus _redirects and vercel.json entries.",
-      "additionalProperties": {
-        "type": "string"
-      }
+      "description": "Site-level redirects. Either an object (old path -> new path or absolute URL, always permanent) or an array of rules with optional :name, :name* and * patterns. Exact rules are emitted as meta-refresh stubs plus _redirects and vercel.json entries; pattern rules only as _redirects and vercel.json entries (Netlify, Cloudflare Pages, Vercel).",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Old path -> new path or absolute URL. Always permanent (301).",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "array",
+          "description": "Redirect rules. Patterns: \":name\" matches one segment; \":name*\" or \"*\" matches the rest of the path and must be the final segment.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "Old path, for example \"/old\" or \"/old/:slug*\"."
+              },
+              "destination": {
+                "type": "string",
+                "description": "New path or absolute URL. May reference captures from the source (\":name\", \":name*\", \"*\" or \":splat\")."
+              },
+              "permanent": {
+                "type": "boolean",
+                "description": "Permanent (301) when true, temporary (302) when false. Defaults to true."
+              }
+            },
+            "required": ["source", "destination"],
+            "additionalProperties": false
+          }
+        }
+      ]
     },
     "attributes": {
       "type": "object",
@@ -923,7 +1048,7 @@
       "additionalProperties": false
     },
     "contextual": {
-      "description": "Page action menu (\"Copy page\" dropdown). Array of built-ins (copy, view-markdown, chatgpt, claude, perplexity, mcp) and custom {title, href, description?, icon?} (href placeholders {url} {markdown_url} {title} {path}); the first is the primary button. false disables. Also accepted as {options:[...]}.",
+      "description": "Page action menu (\"Copy page\" dropdown). Array of built-ins (copy, view-markdown, chatgpt, claude, perplexity, mcp; opt-in: claude-code, codex, cursor-mcp, vscode-mcp) and custom {title, href, description?, icon?} (href placeholders {url} {markdown_url} {title} {path}); the first is the primary button. false disables. Also accepted as {options:[...]}.",
       "oneOf": [
         {
           "const": false
@@ -939,7 +1064,11 @@
                   "chatgpt",
                   "claude",
                   "perplexity",
-                  "mcp"
+                  "mcp",
+                  "claude-code",
+                  "codex",
+                  "cursor-mcp",
+                  "vscode-mcp"
                 ]
               },
               {

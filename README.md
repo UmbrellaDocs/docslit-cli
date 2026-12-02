@@ -212,7 +212,7 @@ docslit import ./my-docs --dry-run --json            # report only, machine-read
 
 One command converts every page (MDX components, code blocks, snippets, links, assets), the navigation and the site config (branding, redirects, analytics, OpenAPI), picks a matching theme (`peppermint` for Mintlify, `frond` for Fern, `folio` for GitBook) with your brand colours on top, validates the result and writes `MIGRATION.md`: every item that needs a human, grouped by severity with `file:line`, what was done instead and how to fix it. Nothing is silently dropped; custom React components are kept inside a marked placeholder callout. The source folder is never modified.
 
-Flags: `--from mintlify|fern|gitbook`, `--out`, `--dry-run`, `--theme <name>` / `--no-theme`, `--versions tabs|latest`, `--force`, `--json`. Known limits (each is reported with a fix): versions become tabs, only the first language is converted, wildcard redirects are skipped, custom JavaScript and React components are not converted.
+Flags: `--from mintlify|fern|gitbook`, `--out`, `--dry-run`, `--theme <name>` / `--no-theme`, `--versions tabs|latest`, `--force`, `--json`. Known limits (each is reported with a fix): versions become tabs, only the first language is converted, custom JavaScript and React components are not converted.
 
 Agents can migrate page by page with the MCP tool `convert_mdx`, which converts one Mintlify, Fern or GitBook page without writing anything and returns the issues to fix. Run `docslit agents print migrate` for the migration skill.
 

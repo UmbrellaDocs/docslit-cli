@@ -194,7 +194,7 @@ class WcTreeItem extends LitElement {
   _onKey(e){if(this._hasChildren()&&(e.key==='Enter'||e.key===' ')){e.preventDefault();this._toggle();}}
   render(){
     const hasKids=this._hasChildren();
-    return html\`<div class="row" style="\${hasKids?'':'cursor:default'}" tabindex=\${hasKids?0:-1} role=\${hasKids?'button':'treeitem'} aria-expanded=\${hasKids?this.open:nothing} @click=\${this._toggle} @keydown=\${this._onKey}>\${hasKids?html\`<span class="chevron \${this.open?'open':''}" aria-hidden="true">▶</span>\`:html\`<span class="chevron"></span>\`}\${this.icon?html\`<span class="icon" aria-hidden="true">\${this.icon}</span>\`:nothing}<span>\${this.label||this.title}</span></div>\${this.open?html\`<div class="children" role="group"><slot></slot></div>\`:nothing}\`;
+    return html\`<div class="row" style="\${hasKids?'':'cursor:default'}" tabindex=\${hasKids?0:nothing} role=\${hasKids?'button':nothing} aria-expanded=\${hasKids?this.open:nothing} @click=\${this._toggle} @keydown=\${this._onKey}>\${hasKids?html\`<span class="chevron \${this.open?'open':''}" aria-hidden="true">▶</span>\`:html\`<span class="chevron"></span>\`}\${this.icon?html\`<span class="icon" aria-hidden="true">\${this.icon}</span>\`:nothing}<span>\${this.label||this.title}</span></div>\${this.open?html\`<div class="children" role="group"><slot></slot></div>\`:nothing}\`;
   }
 }
 customElements.define('wc-tree-item',WcTreeItem);
@@ -297,7 +297,7 @@ customElements.define('wc-copy',WcCopy);
 
 // ── WC-IMAGE (lazy, dark-src, lightbox) ────────────────────────────────────
 class WcImage extends LitElement {
-  static properties={src:{type:String},alt:{type:String},darkSrc:{type:String,'dark-src':{type:String,attribute:'dark-src'}},width:{type:Number},height:{type:Number},noZoom:{type:Boolean,attribute:'no-zoom'},_open:{type:Boolean,state:true},_isDark:{type:Boolean,state:true}};
+  static properties={src:{type:String},alt:{type:String},darkSrc:{type:String,'dark-src':{type:String,attribute:'dark-src'}},width:{type:Number},height:{type:Number},noZoom:{type:Boolean,attribute:'no-zoom'},loading:{type:String},decoding:{type:String},fetchpriority:{type:String},_open:{type:Boolean,state:true},_isDark:{type:Boolean,state:true}};
   static styles=css\`
     :host{display:block;margin:1rem 0}
     img{max-width:100%;height:auto;border-radius:var(--radius,8px);display:block}
@@ -327,7 +327,7 @@ class WcImage extends LitElement {
   _close(){this._open=false;this.updateComplete.then(()=>this.renderRoot.querySelector('.zoom')?.focus());}
   render(){
     const src=this._effectiveSrc;
-    const img=html\`<img src=\${src||''} alt=\${this.alt||''} loading="lazy" decoding="async" width=\${this.width||nothing} height=\${this.height||nothing} />\`;
+    const img=html\`<img src=\${src||''} alt=\${this.alt||''} loading=\${this.loading||'lazy'} decoding=\${this.decoding||'async'} fetchpriority=\${this.fetchpriority||nothing} width=\${this.width||nothing} height=\${this.height||nothing} />\`;
     if(this.noZoom)return img;
     return html\`<button type="button" class="zoom" aria-label=\${'Enlarge image'+(this.alt?': '+this.alt:'')} @click=\${this._openLb}>\${img}</button>\${this._open?html\`<button type="button" class="lb" @click=\${this._close} role="dialog" aria-modal="true" aria-label="Image preview (press Escape to close)"><img src=\${src||''} alt=\${this.alt||''} /></button>\`:nothing}\`;
   }

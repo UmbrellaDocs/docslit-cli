@@ -1,7 +1,8 @@
 import fs from 'fs-extra';
 import path from 'path';
 import pc from 'picocolors';
-import matter from './frontmatter.js';
+import matter, { titleFromMarkdown } from './frontmatter.js';
+import { defaultConfigFor } from './config.js';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -16,6 +17,8 @@ import { listCustomComponentTags } from './custom-components.js';
 import { findMathErrors, resolveMathConfig } from './math.js';
 import { parseArgs, assertCleanArgs, resolveFormat } from './cli-args.js';
 import { parseMaybeChunked, CHUNK_THRESHOLD } from './chunked-parse.js';
+import { collectSiteSkills, skillsEnabled } from './site-skills.js';
+import { findInvalidRedirects, normalizeRedirectRules, parseRedirectPattern } from './redirects.js';
 import { expandAllSidebars } from './auto-sidebar.js';
 import { expandCodeImports, CODE_IMPORT_FIXES } from './code-import.js';
 import { parseThemeConfig, loadThemeFile, resolveSiteTheme, diagnoseTheme, contrastIssues, looksLikeThemeFile } from './themes.js';
@@ -98,6 +101,10 @@ const ISSUE_RULES = [
   [/^tabs\[\d+\]/, 'tab-invalid', () => 'Each tab needs a "tab" name and a "sidebar", "path" or "href"'],
   [/^Tab ".*": autogenerate found no pages/, 'tab-autogenerate-empty', () => 'Add pages under the tab\'s "path" or list them in its "sidebar"'],
   [/^Tab ".*": invalid path/, 'tab-invalid-path', () => 'Use a docs-relative folder such as "reference"'],
+  [/^Invalid redirect/, 'redirect-invalid', () => 'Use sources like "/old/:slug*" or "/old/*" (the rest capture must be last) and only reference captured names in the destination'],
+  [/^Redirect target/, 'redirect-target-missing', () => 'Point the redirect at an existing page id (or another redirect source), or fix the destination path'],
+  [/^(Skill |Skill file )/, 'skill-invalid', () => 'Use skills/<name>/SKILL.md with frontmatter: name (lowercase, hyphens, equal to the folder name) and a description of 1-1024 characters; keep the file under 1 MiB'],
+  [/^Agent rendition has no page/, 'agent-rendition-orphaned', (m, msg) => { const s = /\(page: "(.+?)"\)/.exec(msg); return s ? `Add ${s[1]}.md next to it, or delete the .agent.md file` : undefined; }],
   [/^Orphaned page/, 'orphan-page', (m, msg) => { const s = /slug: "(.+?)"/.exec(msg); return s ? `Add "${s[1]}" to a sidebar group in docslit.json` : undefined; }],
   [/^No API data for "(.+?)"/, 'api-data-missing', (m) => `Run \`docslit api python ${m[1]}\`, commit api/python/${m[1]}.json and list "${m[1]}" in python.packages`],
   [/^".+" was not found in the Python API data/, 'api-object-missing', () => 'Fix the object path in the ::: directive or regenerate the data with `docslit api python <package>`'],
@@ -376,15 +383,16 @@ async function checkConfig(dir) {
   const issues = [];
   const cfgPath = path.join(dir, 'docslit.json');
 
-  if (!await fs.pathExists(cfgPath)) {
+  let config;
+  const zeroConfig = !await fs.pathExists(cfgPath) ? await defaultConfigFor(dir) : null;
+  if (!zeroConfig && !await fs.pathExists(cfgPath)) {
     issues.push(issue('warning', 'docslit.json', null,
-      'docslit.json not found — run `docslit init` to scaffold one'));
+      'docslit.json not found — run `docslit init` to scaffold one, or add a docs/ folder of .md files'));
     return { issues, config: null, slugs: new Set() };
   }
 
-  let config;
   try {
-    config = await fs.readJson(cfgPath);
+    config = zeroConfig || await fs.readJson(cfgPath);
   } catch (e) {
     issues.push(issue('error', 'docslit.json', null, `JSON parse error: ${e.message}`));
     return { issues, config: null, slugs: new Set() };
@@ -557,7 +565,7 @@ async function discoverFiles(dir) {
     for (const e of entries) {
       const full = path.join(d, e.name);
       if (e.isDirectory()) await walk(full);
-      else if (/\.(md|mdx)$/.test(e.name)) results.push(full);
+      else if (/\.(md|mdx)$/.test(e.name) && !e.name.endsWith('.agent.md')) results.push(full);
     }
   }
   await walk(docsDir);
@@ -601,7 +609,7 @@ async function checkFrontmatter(cache, files, dir, issues, config = null) {
     }
     const data = fm.data || {};
 
-    if (!data.title) {
+    if (!data.title && !titleFromMarkdown(fm.content)) {
       issues.push(issue('warning', rel, null,
         'Missing frontmatter field: "title" — page will show filename as heading'));
     }
@@ -1017,6 +1025,62 @@ async function checkOrphans(cache, files, slugs, dir, issues) {
   }
 }
 
+// docs/<id>.agent.md (and docs.<locale>/<id>.agent.md) needs a sibling <id>.md
+async function checkAgentRenditions(dir, issues) {
+  const roots = [path.join(dir, 'docs')];
+  for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+    if (e.isDirectory() && e.name.startsWith('docs.')) roots.push(path.join(dir, e.name)); // locale trees: docs.<locale>/
+  }
+  async function walk(d) {
+    for (const e of await fs.readdir(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) { await walk(full); continue; }
+      if (!e.name.endsWith('.agent.md')) continue;
+      const sibling = full.slice(0, -'.agent.md'.length) + '.md';
+      if (await fs.pathExists(sibling)) continue;
+      const rel = path.relative(dir, full);
+      issues.push(issue('warning', rel, null,
+        `Agent rendition has no page — no matching ${path.basename(sibling)} (page: "${path.basename(sibling)}")`));
+    }
+  }
+  for (const r of roots) if (await fs.pathExists(r)) await walk(r);
+}
+
+// skills/<name>/SKILL.md must be publishable (same rules as the build)
+async function checkSiteSkills(dir, config, issues) {
+  if (!skillsEnabled(config || {})) return;
+  const { issues: found } = await collectSiteSkills(dir);
+  for (const i of found) issues.push(issue('warning', i.file, null, i.message));
+}
+
+// redirects: valid rules, and exact internal destinations that resolve to a page or another redirect
+function checkRedirects(config, knownIds, issues) {
+  if (!config?.redirects) return;
+  for (const r of findInvalidRedirects(config.redirects)) {
+    issues.push(issue('warning', 'docslit.json', null,
+      `Invalid redirect "${r.source}" -> "${r.destination}": ${r.error}`));
+  }
+  const norm = (p) => '/' + String(p).replace(/[?#].*$/, '').replace(/\.html$/, '').replace(/^\/+|\/+$/g, '');
+  const sources = new Set(normalizeRedirectRules(config.redirects).map((r) => norm(r.source)));
+  const basePath = (config.basePath || '').replace(/\/+$/, '');
+  const prefixes = [
+    ...(config.versions?.list || []).map((v) => v.version),
+    ...(config.i18n?.locales || []),
+  ].map((x) => `/${x}`);
+  for (const r of normalizeRedirectRules(config.redirects)) {
+    const d = typeof r.destination === 'string' ? r.destination.trim() : '';
+    if (!d.startsWith('/') || d.startsWith('//')) continue;
+    if (!parseRedirectPattern(r.source, d).ok || !parseRedirectPattern(r.source, d).exact) continue;
+    let target = norm(d);
+    if (basePath && (target === basePath || target.startsWith(basePath + '/'))) target = norm(target.slice(basePath.length));
+    const candidates = [target];
+    for (const pre of prefixes) if (target === pre || target.startsWith(pre + '/')) candidates.push(norm(target.slice(pre.length)));
+    if (candidates.some((c) => c === '/' || knownIds.has(c.slice(1)) || sources.has(c))) continue;
+    issues.push(issue('warning', 'docslit.json', null,
+      `Redirect target "${d}" (from "${r.source}") is not a known page or redirect source`));
+  }
+}
+
 // ─── Report renderer ───────────────────────────────────────────────────────────
 function renderReport(allIssues, fileCount, elapsed) {
   const errors   = allIssues.filter(i => i.level === 'error');
@@ -1203,6 +1267,9 @@ async function runValidationInner(cache, dir, { strict = false, external = false
 
   // 10. Orphans
   await checkOrphans(cache, files, slugs, dir, allIssues);
+  await checkAgentRenditions(dir, allIssues);
+  await checkSiteSkills(dir, loadedConfig, allIssues);
+  checkRedirects(loadedConfig, new Set([...slugs, ...files.map((f) => path.relative(path.join(dir, 'docs'), f).replace(/\.(md|mdx)$/, '').replace(/\\/g, '/'))]), allIssues);
 
   // 11. External link check (opt-in)
   if (external) {

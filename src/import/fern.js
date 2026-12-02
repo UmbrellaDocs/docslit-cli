@@ -160,9 +160,8 @@ export async function convertFern(imp, fernDir, opts = {}) {
   // redirects
   for (const r of docs.redirects || []) {
     if (!r.source || !r.destination) continue;
-    if (/[:*]/.test(r.source)) { rep('warning', 'redirect-wildcard', `Redirect "${r.source}" -> "${r.destination}" uses a pattern, which DocsLit redirects do not support.`, { action: 'Skipped.', fix: 'Add one explicit entry per path under "redirects" in docslit.json.' }); R.unmapKey(`${docsFile} redirects[${r.source}]`, 'pattern'); continue; }
     const strip = (u) => { let s = u; for (const b of imp.fernBasePaths) if (s.startsWith('/' + b + '/')) s = s.slice(b.length + 1); return s; };
-    imp.redirects[strip(r.source)] = /^https?:/.test(r.destination) ? r.destination : strip(r.destination);
+    if (!imp.addRedirect(strip(r.source), /^https?:/.test(r.destination) ? r.destination : strip(r.destination), r.permanent !== false)) R.unmapKey(`${docsFile} redirects[${r.source}]`, 'invalid');
   }
   if ((docs.redirects || []).length) mapped('redirects', 'redirects');
 

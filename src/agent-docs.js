@@ -1,3 +1,5 @@
+import { normalizeBasePath } from './site-config.js';
+
 function escAttr(s) {
   return String(s)
     .replace(/&/g, '&amp;')
@@ -15,10 +17,13 @@ export function getLlmsTxtPath(version = null) {
   return `${getVersionPathPrefix(version)}/llms.txt`.replace(/^\/\//, '/');
 }
 
+// Origin (when config.url is set) plus basePath: the prefix every agent-facing URL shares.
+export function getAgentBaseUrl(config) {
+  return (config.url || '').replace(/\/$/, '') + normalizeBasePath(config.basePath);
+}
+
 export function getLlmsTxtUrl(config, version = null) {
-  const baseUrl = (config.url || '').replace(/\/$/, '');
-  const path = getLlmsTxtPath(version);
-  return baseUrl ? `${baseUrl}${path}` : path;
+  return `${getAgentBaseUrl(config)}${getLlmsTxtPath(version)}`;
 }
 
 export function getMarkdownPath(slug, version = null) {
@@ -27,9 +32,7 @@ export function getMarkdownPath(slug, version = null) {
 }
 
 export function getMarkdownUrl(config, slug, version = null) {
-  const baseUrl = (config.url || '').replace(/\/$/, '');
-  const path = getMarkdownPath(slug, version);
-  return baseUrl ? `${baseUrl}${path}` : path;
+  return `${getAgentBaseUrl(config)}${getMarkdownPath(slug, version)}`;
 }
 
 export function prependAgentDirectiveToMarkdown(markdown, directive) {
@@ -53,13 +56,39 @@ export function buildAgentDirectiveHtml(config, version = null, llmsEnabled = co
   }
   const llmsPath = getLlmsTxtPath(version);
   const llmsUrl = getLlmsTxtUrl(config, version);
-  const href = config.url ? llmsUrl : llmsPath;
+  const href = llmsUrl;
   return `<p class="agent-docs-directive" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">For AI agents: the documentation index is at <a href="${escAttr(href)}">${escAttr(llmsPath)}</a>. Request any page with <code>Accept: text/markdown</code> or append <code>.md</code> to the URL for Markdown.</p>`;
 }
 
 export function buildMarkdownPattern(config, version = null) {
-  const baseUrl = (config.url || '').replace(/\/$/, '');
   const prefix = getVersionPathPrefix(version);
   const pattern = `${prefix}/{slug}.md`.replace(/^\/\//, '/');
-  return baseUrl ? `${baseUrl}${pattern}` : pattern;
+  return `${getAgentBaseUrl(config)}${pattern}`;
+}
+
+export function contentSignalValue(config) {
+  const signals = config?.agents?.contentSignals;
+  if (!signals || typeof signals !== 'object') return '';
+  const map = [['search', 'search'], ['aiInput', 'ai-input'], ['aiTrain', 'ai-train']];
+  return map
+    .filter(([key]) => typeof signals[key] === 'boolean')
+    .map(([key, token]) => `${token}=${signals[key] ? 'yes' : 'no'}`)
+    .join(', ');
+}
+
+/**
+ * Agent discovery response headers for every path, as [name, value] pairs: one Link header
+ * (llms.txt, plus the skills index when skills output is on) and Content-Signal when set.
+ * Shared by the build's _headers/vercel.json and `docslit deploy --vercel`.
+ */
+export function agentDiscoveryHeaders(config, { basePath = '', llmsTxt = true, skills = false } = {}) {
+  const prefix = basePath || '';
+  const links = [];
+  if (llmsTxt) links.push(`<${prefix}/llms.txt>; rel="describedby llms-txt"; type="text/plain"`);
+  if (skills) links.push(`<${prefix}/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"`);
+  const out = [];
+  if (links.length) out.push(['Link', links.join(', ')]);
+  const signal = contentSignalValue(config);
+  if (signal) out.push(['Content-Signal', signal]);
+  return out;
 }

@@ -31,12 +31,22 @@ export default function rehypeDocslitImages(opts = {}) {
       imgs.push(node);
     });
 
+    let first = true;
     for (const node of imgs) {
       const rawSrc = String(node.properties.src);
       const { src, dark } = parseHash(rawSrc);
       node.properties.src = src;
-      node.properties.loading = node.properties.loading || 'lazy';
-      node.properties.decoding = node.properties.decoding || 'async';
+      if (first && !node.properties.loading) {
+        // the first content image is usually the LCP element: load it eagerly at high priority
+        // (an author-set `loading` leaves the image alone; it still counts as the first one)
+        node.properties.loading = 'eager';
+        node.properties.fetchPriority = node.properties.fetchPriority || 'high';
+        node.properties.decoding = node.properties.decoding || 'auto';
+      } else if (!first) {
+        node.properties.loading = node.properties.loading || 'lazy';
+        node.properties.decoding = node.properties.decoding || 'async';
+      }
+      first = false;
 
       if (dark) {
         node.properties['data-dark-src'] = dark;
