@@ -14,6 +14,7 @@ import rehypeDocslitVars from './plugins/rehype-docslit-vars.js';
 import rehypeDocslitLinkFix from './plugins/rehype-docslit-link-fix.js';
 import rehypeDocslitImages from './plugins/rehype-docslit-images.js';
 import rehypeDocslitIcons from './plugins/rehype-docslit-icons.js';
+import rehypeDocslitChangelog from './plugins/rehype-docslit-changelog.js';
 import rehypeDocslitTableWrap from './plugins/rehype-docslit-table-wrap.js';
 
 import rehypeDocslitMath, { getMathConfig, remarkMathPlugin, remarkDocslitMathDisplay } from './math.js';
@@ -61,6 +62,7 @@ function getProcessor(meta = {}) {
     .use(rehypeDocslitAsciidocTable)
     .use(rehypeDocslitWcContent)
     .use(rehypeDocslitIcons)
+    .use(rehypeDocslitChangelog)
     .use(rehypeDocslitCode, { onWarning: meta.__onWarning, pagePath: meta.pagePath })
     .use(rehypeDocslitVars)
     .use(rehypeDocslitImages, imageOpts)

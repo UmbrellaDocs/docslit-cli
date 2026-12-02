@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import { pathExists } from './fs-helpers.js';
 import path from 'path';
 import nodeFs from 'node:fs';
-import { expandAllSidebars, expandSidebarValue, expandTabsValue, hasTabAutogenerate, createFileListSource, hasAutogenerate } from './auto-sidebar.js';
+import { titleCase, expandAllSidebars, expandSidebarValue, expandTabsValue, hasTabAutogenerate, createFileListSource, hasAutogenerate } from './auto-sidebar.js';
 import { applyNavigation, collectIds } from './navigation.js';
 
 const _warned = new Set();
@@ -23,20 +23,48 @@ async function getGit() {
   return mod.default;
 }
 
+let _zeroConfigNoted = false;
+
+/**
+ * Zero-config projects: no docslit.json but a docs/ folder with at least one .md file.
+ * Returns the default config ({ name, sidebar: 'auto' }) or null when it does not apply.
+ */
+export async function defaultConfigFor(cwd) {
+  if (await pathExists(path.join(cwd, 'docslit.json'))) return null;
+  try {
+    const entries = await fs.readdir(path.join(cwd, 'docs'), { recursive: true });
+    if (!entries.some((e) => String(e).endsWith('.md'))) return null;
+  } catch {
+    return null;
+  }
+  return { name: titleCase(path.basename(path.resolve(cwd))) || 'Docs', sidebar: 'auto' };
+}
+
+function noteZeroConfig() {
+  if (_zeroConfigNoted) return;
+  _zeroConfigNoted = true;
+  console.log('  \x1b[2mNo docslit.json found: the sidebar is generated automatically from docs/. Create docslit.json or run `docslit init` to customize.\x1b[0m');
+}
+
 export async function loadConfig(cwd) {
   const configPath = path.join(cwd, 'docslit.json');
-  if (!await pathExists(configPath)) {
-    console.error(`  Error: docslit.json not found in ${cwd}`);
-    console.error(`  Run "docslit init" to create a new project.`);
-    process.exit(1);
-  }
-  const raw = await fs.readFile(configPath, 'utf8');
   let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (e) {
-    console.error(`  Error: docslit.json is not valid JSON.`);
-    process.exit(1);
+  if (!await pathExists(configPath)) {
+    parsed = await defaultConfigFor(cwd);
+    if (!parsed) {
+      console.error(`  Error: docslit.json not found in ${cwd}`);
+      console.error(`  Run "docslit init" to create a new project, or add a docs/ folder of .md files (docslit.json is optional).`);
+      process.exit(1);
+    }
+    noteZeroConfig();
+  } else {
+    const raw = await fs.readFile(configPath, 'utf8');
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      console.error(`  Error: docslit.json is not valid JSON.`);
+      process.exit(1);
+    }
   }
   try {
     if (!parsed.attributes || typeof parsed.attributes !== 'object' || Array.isArray(parsed.attributes)) {

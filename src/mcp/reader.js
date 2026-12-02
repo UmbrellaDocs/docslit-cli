@@ -8,6 +8,8 @@
  */
 import { ToolError } from './server.js';
 import { searchDocs } from './search.js';
+import { extractCodeExamples } from './code-examples.js';
+import { buildDocsPrompts } from './prompts.js';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -140,7 +142,11 @@ export function createReader(siteUrl, { fetchImpl = globalThis.fetch, ttlMs = 60
     const basePath = base.pathname;
     for (const line of text.split('\n')) {
       const h = line.match(/^##\s+(.+?)\s*$/);
-      if (h) { group = h[1]; continue; }
+      if (h) {
+        if (/^optional$/i.test(h[1])) break; // llms.txt spec: Optional links are secondary, not pages
+        group = h[1];
+        continue;
+      }
       const m = line.match(/^\s*[-*]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*(?::\s*(.*))?$/);
       if (!m) continue;
       let pathname;
@@ -166,6 +172,23 @@ export function createReader(siteUrl, { fetchImpl = globalThis.fetch, ttlMs = 60
 
   async function loadPages(version) {
     return parseLlms(await llmsFor(version), version);
+  }
+
+  /** Resolve and fetch one page's Markdown (shared by get_page and get_code_examples). */
+  async function fetchPage(rawSlug, vArg) {
+    const slug = cleanSlug(rawSlug);
+    const { version } = await resolveVersion(vArg);
+    const text = await getText(`${vpath(version, slug)}.md`);
+    if (text === null) {
+      let hint = '';
+      try {
+        const pages = await loadPages(version);
+        const hits = searchDocs(pages.map((p) => ({ id: p.slug, title: p.title, description: p.description })), slug.replace(/[-_/]+/g, ' '), { limit: 3 });
+        if (hits.length) hint = ` Similar pages: ${hits.map((h) => h.id).join(', ')}.`;
+      } catch { /* ignore */ }
+      throw new ToolError(`Page "${slug}" not found${version ? ` in version ${version}` : ''}. Use list_pages to see valid slugs.${hint}`);
+    }
+    return { slug, version, text };
   }
 
   const versionProp = { type: 'string', description: 'Docs version (only for versioned sites; defaults to the site\'s default version). See get_docs_overview for the list.' };
@@ -216,20 +239,8 @@ export function createReader(siteUrl, { fetchImpl = globalThis.fetch, ttlMs = 60
         additionalProperties: false,
       },
       annotations: { title: 'Get page Markdown', ...RO },
-      async handler({ slug: rawSlug, version: vArg }) {
-        const slug = cleanSlug(rawSlug);
-        const { version } = await resolveVersion(vArg);
-        const text = await getText(`${vpath(version, slug)}.md`);
-        if (text === null) {
-          let hint = '';
-          try {
-            const pages = await loadPages(version);
-            const hits = searchDocs(pages.map((p) => ({ id: p.slug, title: p.title, description: p.description })), slug.replace(/[-_/]+/g, ' '), { limit: 3 });
-            if (hits.length) hint = ` Similar pages: ${hits.map((h) => h.id).join(', ')}.`;
-          } catch { /* ignore */ }
-          throw new ToolError(`Page "${slug}" not found${version ? ` in version ${version}` : ''}. Use list_pages to see valid slugs.${hint}`);
-        }
-        return { text };
+      async handler({ slug, version: vArg }) {
+        return { text: (await fetchPage(slug, vArg)).text };
       },
     },
     {
@@ -289,12 +300,79 @@ export function createReader(siteUrl, { fetchImpl = globalThis.fetch, ttlMs = 60
         return { query, source, version, count: results.length, results: results.map(({ line, ...r }) => r) };
       },
     },
+    {
+      name: 'get_code_examples',
+      title: 'Get code examples',
+      description: 'Extract the fenced code examples from one documentation page as JSON ({ language, code, title, meta }). Optionally filter by language (exact, case-insensitive match, e.g. "js" or "bash").',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          slug: { type: 'string', description: 'Page slug relative to the site, without ".md" (see list_pages).' },
+          language: { type: 'string', description: 'Only return examples whose language matches exactly (case-insensitive).' },
+          version: versionProp,
+        },
+        required: ['slug'],
+        additionalProperties: false,
+      },
+      annotations: { title: 'Get code examples', ...RO },
+      async handler({ slug: rawSlug, language, version: vArg }) {
+        const { slug, version, text } = await fetchPage(rawSlug, vArg);
+        let examples = extractCodeExamples(text);
+        if (language) examples = examples.filter((e) => e.language.toLowerCase() === String(language).toLowerCase());
+        return { page: slug, version, language: language || null, count: examples.length, examples };
+      },
+    },
+    {
+      name: 'get_navigation',
+      title: 'Get navigation',
+      description: 'The docs navigation as a Markdown outline (groups, nested sections and page links), from the site\'s sitemap.md. Older sites without sitemap.md get an outline built from llms.txt.',
+      inputSchema: { type: 'object', properties: { version: versionProp }, additionalProperties: false },
+      annotations: { title: 'Get navigation', ...RO },
+      async handler({ version: vArg }) {
+        const { version } = await resolveVersion(vArg);
+        const sitemap = await getText(vpath(version, 'sitemap.md'));
+        if (sitemap) return { text: sitemap };
+        const pages = await loadPages(version);
+        const lines = ['# Navigation', ''];
+        let group = null;
+        for (const p of pages) {
+          if (p.group !== group) {
+            group = p.group;
+            if (lines.length > 2) lines.push('');
+            if (group) lines.push(`## ${group}`, '');
+          }
+          lines.push(`- [${p.title}](${p.url})`);
+        }
+        return { text: lines.join('\n') + '\n' };
+      },
+    },
   ];
+
+  const prompts = buildDocsPrompts(`the documentation at ${base.href}`);
+
+  const PAGE_URI = 'docs://page/';
+  const resources = {
+    async list() {
+      const { version } = await resolveVersion(null);
+      const pages = await loadPages(version);
+      return pages.map((p) => ({ uri: PAGE_URI + p.slug, name: p.slug, title: p.title, ...(p.description ? { description: p.description } : {}), mimeType: 'text/markdown' }));
+    },
+    async read(uri) {
+      if (!String(uri).startsWith(PAGE_URI)) return null;
+      let slug;
+      try { slug = cleanSlug(decodeURIComponent(String(uri).slice(PAGE_URI.length))); } catch { return null; }
+      const { version } = await resolveVersion(null);
+      const text = await getText(`${vpath(version, slug)}.md`);
+      return text === null ? null : { text, mimeType: 'text/markdown' };
+    },
+  };
 
   return {
     base,
     tools,
-    instructions: `Read-only access to the published documentation at ${base.href}. Start with get_docs_overview, use search_docs to find pages, then get_page for the full Markdown.`,
+    prompts,
+    resources,
+    instructions: `Read-only access to the published documentation at ${base.href}. Start with get_docs_overview (or get_navigation for the outline), use search_docs to find pages, then get_page for the full Markdown or get_code_examples for just the code. The answer_from_docs and implement_with_docs prompts and docs://page/<slug> resources are also available.`,
     clearCache: () => cache.clear(),
   };
 }

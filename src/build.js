@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { loadConfig, getAllPageIds, getVersionConfig, getOpenAPIConfig, getVersionNavigation, getChangedDocs, gitReadFile } from './config.js';
 import { parseDoc } from './markdown.js';
 import { sidebarLabel } from './sidebar.js';
+import { writeUpdateFeeds } from './changelog.js';
 import { hasTabs, tabIdForPage, tabLandingId, walkPages, pageNavMeta, isNoindexMeta, isSearchableMeta, collectHiddenIds } from './navigation.js';
 import { pageClientInfo, withApiTab } from './nav-chrome.js';
 import { renderShell, renderPage, buildOfflineThemeInitFile, buildOfflineAppFile, isEsbuildAvailable, LIT_VENDOR_FILES } from './template.js';
@@ -34,6 +35,8 @@ import { buildSearchEntries } from './search-index.js';
 import { getI18nConfig, localeDocsDir, getSidebarForLocale, discoverLocales, localeUrlPrefix } from './i18n.js';
 import { loadHooks } from './hooks.js';
 import { PREFERS_MARKDOWN_SRC } from './negotiation.js';
+import { extractCodeExamples } from './mcp/code-examples.js';
+import { buildDocsPrompts } from './mcp/prompts.js';
 import { pagesUseMath, writeKatexAssets } from './math.js';
 import { resolveBuildOptions } from './build-options.js';
 import { contentHash, readGeneratorCache, writeGeneratorCache } from './build-cache.js';
@@ -577,6 +580,7 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
     );
     profiler.end('html');
     for (const id of publishedIds) if (id !== 'index') outputTracker.add(path.join(outDir, `${id}.html`));
+    for (const file of await writeUpdateFeeds({ pagesData, config, outDir, urlPrefix: basePath })) outputTracker.add(file);
     if (reused) console.log(`  ${pc.dim('○')} Reused ${reused} cached page${reused !== 1 ? 's' : ''}`);
 
     if (publishedIds.length) {
@@ -821,6 +825,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
     );
     profiler.end('html');
     for (const id of publishedIds) if (id !== 'index') outputTracker.add(path.join(defaultDir, `${id}.html`));
+    for (const file of await writeUpdateFeeds({ pagesData: defaultPagesData, config, outDir: defaultDir, urlPrefix: `${basePath}/${defaultVersion}` })) outputTracker.add(file);
 
     if (publishedIds.length) {
       await writeRootIndexStub({ dir: defaultDir, firstId: firstVisibleId(config, defaultPagesData), urlPrefix: `${basePath}/${defaultVersion}`, config, outputTracker });
@@ -1697,6 +1702,11 @@ async function getPage(id, version) {
   return null;
 }
 
+${extractCodeExamples.toString()}
+
+const buildDocsPrompts = ${buildDocsPrompts.toString()};
+const PROMPTS = buildDocsPrompts(${JSON.stringify(config.url ? `the documentation at ${config.url}` : `the ${siteTitle} documentation`)});
+
 const versionProperty = VERSION_PAGES
   ? { version: { type: 'string', description: \`Documentation version (default: \${DEFAULT_VERSION}). Available: \${Object.keys(VERSION_PAGES).join(', ')}\` } }
   : {};
@@ -1718,6 +1728,24 @@ const tools = [
       },
       required: ['slug'],
     },
+  },
+  {
+    name: 'get_code_examples',
+    description: 'Extract the fenced code examples from one documentation page as JSON ({ language, code, title, meta }). Optionally filter by language (exact, case-insensitive match, e.g. "js" or "bash").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'Page slug relative to the site, without ".md" (see list_pages).' },
+        language: { type: 'string', description: 'Only return examples whose language matches exactly (case-insensitive).' },
+        ...versionProperty,
+      },
+      required: ['slug'],
+    },
+  },
+  {
+    name: 'get_navigation',
+    description: 'The docs navigation as a Markdown outline (groups, nested sections and page links), from the site\\'s sitemap.md. Without sitemap.md, returns a flat list of the pages.',
+    inputSchema: { type: 'object', properties: { ...versionProperty } },
   },
   ${buildOptions.searchIndex ? `{
     name: 'search_docs',
@@ -1746,6 +1774,26 @@ async function handleToolCall(name, args) {
     const content = await getPage(slug, version);
     if (!content) throw new ToolFailure(\`Page "\${slug}" not found\${version !== null ? \` in version \${version}\` : ''}. Use list_pages to see available pages.\`);
     return content;
+  }
+
+  if (name === 'get_code_examples') {
+    const version = resolveVersion(args);
+    const slug = String(args.slug || '').trim().replace(/^\\/+/, '').replace(/\\.md$/, '');
+    const content = await getPage(slug, version);
+    if (!content) throw new ToolFailure(\`Page "\${slug}" not found\${version !== null ? \` in version \${version}\` : ''}. Use list_pages to see available pages.\`);
+    let examples = extractCodeExamples(content);
+    if (args.language) examples = examples.filter((e) => e.language.toLowerCase() === String(args.language).toLowerCase());
+    return JSON.stringify({ page: slug, version, language: args.language || null, count: examples.length, examples }, null, 2);
+  }
+
+  if (name === 'get_navigation') {
+    const version = resolveVersion(args);
+    try {
+      return await readFile(join(dirFor(version), 'sitemap.md'), 'utf8');
+    } catch { /* older build: fall back to the page list below */ }
+    const lines = ['# Navigation', ''];
+    for (const p of pagesFor(version)) lines.push(\`- [\${p.title}](\${p.id}.md)\`);
+    return lines.join('\\n') + '\\n';
   }
 
   if (name === 'search_docs') {
@@ -1790,7 +1838,7 @@ function respondError(id, code, message) {
 }
 
 const SERVER_INFO = { name: \`\${SITE} Docs MCP\`, version: '1.0.0' };
-const CAPABILITIES = { tools: {} };
+const CAPABILITIES = { tools: {}, prompts: { listChanged: false } };
 
 function handleMessage(msg) {
   const { id, method, params } = msg;
@@ -1804,6 +1852,18 @@ function handleMessage(msg) {
   if (method === 'ping') return respond(id, {});
   if (method === 'tools/list') {
     return respond(id, { tools });
+  }
+  if (method === 'prompts/list') {
+    return respond(id, { prompts: PROMPTS.map(({ get, ...rest }) => rest) });
+  }
+  if (method === 'prompts/get') {
+    const p = PROMPTS.find((x) => x.name === (params && params.name));
+    if (!p) return respondError(id, -32602, \`Unknown prompt: \${params && params.name}\`);
+    const pargs = (params && params.arguments) || {};
+    for (const a of p.arguments || []) {
+      if (a.required && (pargs[a.name] === undefined || pargs[a.name] === '')) return respondError(id, -32602, \`Missing required prompt argument: \${a.name}\`);
+    }
+    return respond(id, p.get(pargs));
   }
   if (method === 'tools/call') {
     const { name, arguments: args } = params || {};
@@ -1842,7 +1902,7 @@ process.stderr.write(\`\${SITE} MCP server running on stdio\\n\`);
 
   await writeFileIfChanged(path.join(outDir, 'mcp-server.js'), server, buildOptions.incremental);
   const verNote = versioned ? `, ${Object.keys(versionPages).length} versions (default ${defaultVersion})` : '';
-  console.log(`  ${pc.green('✓')} Generated mcp-server.js (${pageCount} pages${verNote}, 3 tools: list_pages, get_page, search_docs)`);
+  console.log(`  ${pc.green('✓')} Generated mcp-server.js (${pageCount} pages${verNote}, tools: list_pages, get_page, get_code_examples, get_navigation, search_docs; 2 prompts)`);
 }
 
 function toLabel(id) {

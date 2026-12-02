@@ -147,11 +147,25 @@ Version 2.0 is now available.
       attr('version', 'string', 'Version number for this change.'),
       attr('type', 'string', 'Change type badge (boxed layout).', { values: ['added', 'changed', 'fixed', 'removed', 'deprecated', 'security'] }),
       attr('date', 'string', 'Release date (free-form text, boxed layout).'),
-      attr('id', 'string', 'Anchor id. Defaults to a slug of the label.'),
+      attr('id', 'string', 'Anchor id. Defaults to a slug of the label (or date), with -2, -3 for duplicates on the page, added at build time.'),
+      attr('rss-title', 'string', 'Title of this entry in the page RSS feed (needs "url" in docslit.json). Defaults to description, then label.'),
+      attr('rss-description', 'string', 'Plain-text summary of this entry in the RSS feed. Defaults to an excerpt of the entry body.'),
     ],
     'markdown', 'Description of the change.',
     `<wc-update label="2026-10-29" description="v1.2.0" tags="Feature, Fix">
 New \`--json\` flag for the \`validate\` command.
+</wc-update>`),
+
+  def('wc-update-filter', 'callouts',
+    'Internal, auto-inserted: tag filter buttons for a changelog. DocsLit adds it at build time before the first tagged wc-update when the entries carry 2 or more distinct tags; you do not write it by hand.',
+    [],
+    'none', 'No content. It reads the tags attribute of the sibling wc-update elements.',
+    `<wc-update-filter></wc-update-filter>
+<wc-update label="2026-10-29" tags="Feature">
+Added a flag.
+</wc-update>
+<wc-update label="2026-10-01" tags="Fix">
+Fixed a bug.
 </wc-update>`),
 
   // ── Layout ───────────────────────────────────────────────────────────────

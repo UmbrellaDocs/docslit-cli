@@ -14,7 +14,7 @@ import { pageClientInfo, withApiTab } from './nav-chrome.js';
 import { parseDoc } from './markdown.js';
 import { sidebarLabel } from './sidebar.js';
 import { katexDistDir } from './math.js';
-import { parseFrontmatter } from './frontmatter.js';
+import { parseFrontmatter, titleFromMarkdown } from './frontmatter.js';
 import { renderShell } from './template.js';
 import { resolveSiteTheme, parseThemeConfig } from './themes.js';
 import { initHighlighter } from './highlighter.js';
@@ -87,8 +87,8 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
       const mdPath = path.join(cwd, 'docs', `${id}.md`);
       try {
         const raw = await fs.readFile(mdPath, 'utf8');
-        const { data } = parseFrontmatter(raw);
-        const label = sidebarLabel(data);
+        const { data, content } = parseFrontmatter(raw);
+        const label = sidebarLabel(data.title ? data : { ...data, title: titleFromMarkdown(content) });
         if (label) map[id] = label;
         const nm = pageNavMeta(data);
         if (Object.keys(nm).length) nmap[id] = nm;

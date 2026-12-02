@@ -213,11 +213,30 @@ Changelog entry. Use label (+ description, tags) for the timeline layout with an
   - `version` (string): Version number for this change.
   - `type` (added | changed | fixed | removed | deprecated | security): Change type badge (boxed layout).
   - `date` (string): Release date (free-form text, boxed layout).
-  - `id` (string): Anchor id. Defaults to a slug of the label.
+  - `id` (string): Anchor id. Defaults to a slug of the label (or date), with -2, -3 for duplicates on the page, added at build time.
+  - `rss-title` (string): Title of this entry in the page RSS feed (needs "url" in docslit.json). Defaults to description, then label.
+  - `rss-description` (string): Plain-text summary of this entry in the RSS feed. Defaults to an excerpt of the entry body.
 
 ```markdown
 <wc-update label="2026-10-29" description="v1.2.0" tags="Feature, Fix">
 New `--json` flag for the `validate` command.
+</wc-update>
+```
+
+#### `wc-update-filter`
+
+Internal, auto-inserted: tag filter buttons for a changelog. DocsLit adds it at build time before the first tagged wc-update when the entries carry 2 or more distinct tags; you do not write it by hand.
+
+- Body: none
+- Attributes: none
+
+```markdown
+<wc-update-filter></wc-update-filter>
+<wc-update label="2026-10-29" tags="Feature">
+Added a flag.
+</wc-update>
+<wc-update label="2026-10-01" tags="Fix">
+Fixed a bug.
 </wc-update>
 ```
 

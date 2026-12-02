@@ -8,6 +8,7 @@ import { PassThrough } from 'stream';
 import { fileURLToPath } from 'url';
 import { createMcpServer, SUPPORTED_PROTOCOL_VERSIONS } from './server.js';
 import { buildServer } from './index.js';
+import { extractCodeExamples } from './code-examples.js';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'docslit.js');
 
@@ -260,9 +261,9 @@ describe('reader mode', () => {
   let srv; let url; let hits;
   const flat = {
     '/.well-known/agent.json': JSON.stringify({ name: 'Fake', description: 'Fake docs', docs: {}, pages: [] }),
-    '/llms.txt': '# Fake\n\n> Fake docs\n\n## Start\n\n- [Intro](/intro.md): Hello there\n- [Setup](/guides/setup.md)\n',
+    '/llms.txt': '# Fake\n\n> Fake docs\n\n## Start\n\n- [Intro](/intro.md): Hello there\n- [Setup](/guides/setup.md)\n\n## Optional\n\n- [Sitemap](/sitemap.md)\n- [Changes](/changes.md)\n- [Full](/llms-full.txt)\n',
     '/intro.md': '---\ntitle: Intro\n---\n\n# Intro\n\nWelcome aboard.\n',
-    '/guides/setup.md': '# Setup\n\nInstall the widget with a token.\n',
+    '/guides/setup.md': '# Setup\n\nInstall the widget with a token.\n\n```JS title="app.js"\nwidget.init();\n```\n\n```bash\nnpm i widget\n```\n',
     '/search-index.json': JSON.stringify([{ id: 'intro', title: 'Intro', group: 'Start', desc: 'Hello there', body: 'Welcome aboard' }, { id: 'guides/setup', title: 'Setup', group: 'Start', desc: '', body: 'Install the widget with a token' }]),
   };
   const versioned = {
@@ -270,6 +271,7 @@ describe('reader mode', () => {
     '/llms.txt': '# V\n\n- [v1](/v1/llms.txt)\n',
     '/v2/llms.txt': '# V\n\n## G\n\n- [Two](http://other.example/v2/two.md): second\n',
     '/v2/two.md': '# Two v2\n',
+    '/v2/sitemap.md': '# Nav\n\n## G\n\n- [Two](two.md)\n',
     '/v1/two.md': '# Two v1\n',
     '/v1/llms.txt': '# V\n\n## G\n\n- [Two](/v1/two.md)\n',
     '/v2/llms-full.txt': '# V\n\n---\n# Source: two.md\n\n# Two v2\n\nunicorn here\n',
@@ -297,6 +299,7 @@ describe('reader mode', () => {
     const lp = (await call(s, 'list_pages')).json;
     expect(lp.pages.map((p) => p.slug)).toEqual(['intro', 'guides/setup']);
     expect(lp.pages[0].group).toBe('Start');
+    expect(lp.pages.some((p) => /sitemap|changes|llms-full/.test(p.slug))).toBe(false); // ## Optional links are not pages
     expect((await call(s, 'get_page', { slug: 'guides/setup' })).texts[0]).toContain('widget');
     expect((await call(s, 'get_page', { slug: 'intro.md' })).texts[0]).toContain('Welcome');
     const missing = await call(s, 'get_page', { slug: 'intr' });
@@ -341,6 +344,57 @@ describe('reader mode', () => {
     expect(d.texts[0]).toMatch(/Network error/);
   });
 
+  it('get_code_examples filters by language and errors on missing pages', async () => {
+    const s = buildServer([`${url}/site/`]);
+    const all = (await call(s, 'get_code_examples', { slug: 'guides/setup' })).json;
+    expect(all.count).toBe(2);
+    expect(all.examples[0]).toMatchObject({ language: 'JS', code: 'widget.init();', title: 'app.js' });
+    const js = (await call(s, 'get_code_examples', { slug: 'guides/setup', language: 'js' })).json;
+    expect(js.examples.map((e) => e.language)).toEqual(['JS']);
+    expect((await call(s, 'get_code_examples', { slug: 'intro' })).json.count).toBe(0);
+    const missing = await call(s, 'get_code_examples', { slug: 'intr' });
+    expect(missing.isError).toBe(true);
+    expect(missing.texts[0]).toContain('not found');
+  });
+
+  it('get_navigation returns sitemap.md, or builds an outline from llms.txt', async () => {
+    const v = buildServer([`${url}/ver`]);
+    expect((await call(v, 'get_navigation')).texts[0]).toContain('- [Two](two.md)');
+    const f = buildServer([`${url}/site/`]);
+    const nav = (await call(f, 'get_navigation')).texts[0];
+    expect(nav).toContain('## Start');
+    expect(nav).toContain('- [Intro](');
+    expect(nav).toContain('guides/setup.md)');
+    expect(nav).not.toContain('Sitemap');
+  });
+
+  it('prompts: list and get', async () => {
+    const s = buildServer([`${url}/site/`]);
+    const list = (await rpc(s, 'prompts/list', {})).result.prompts;
+    expect(list.map((p) => p.name)).toEqual(['answer_from_docs', 'implement_with_docs']);
+    const a = (await rpc(s, 'prompts/get', { name: 'answer_from_docs', arguments: { question: 'How do I log in?' } })).result;
+    expect(a.messages).toHaveLength(1);
+    expect(a.messages[0].role).toBe('user');
+    expect(a.messages[0].content.text).toMatch(/How do I log in\?[\s\S]*search_docs[\s\S]*get_page/);
+    const i = (await rpc(s, 'prompts/get', { name: 'implement_with_docs', arguments: { task: 'add auth' } })).result;
+    expect(i.messages[0].content.text).toMatch(/add auth[\s\S]*get_code_examples/);
+    expect((await rpc(s, 'prompts/get', { name: 'answer_from_docs', arguments: {} })).error).toBeDefined();
+  });
+
+  it('resources: list pages and read one as markdown', async () => {
+    const s = buildServer([`${url}/site/`]);
+    const list = (await rpc(s, 'resources/list', {})).result.resources;
+    expect(list.map((r) => r.uri)).toEqual(['docs://page/intro', 'docs://page/guides/setup']);
+    expect(list[0]).toMatchObject({ name: 'intro', title: 'Intro', mimeType: 'text/markdown' });
+    const read = (await rpc(s, 'resources/read', { uri: 'docs://page/guides/setup' })).result.contents[0];
+    expect(read.mimeType).toBe('text/markdown');
+    expect(read.text).toContain('widget');
+    expect((await rpc(s, 'resources/read', { uri: 'docs://page/nope' })).error).toBeDefined();
+    expect((await rpc(s, 'resources/read', { uri: 'docs://page/../x' })).error).toBeDefined();
+    const vs = buildServer([`${url}/ver`]);
+    expect((await rpc(vs, 'resources/read', { uri: 'docs://page/two' })).result.contents[0].text).toContain('v2');
+  });
+
   it('caches responses for the TTL', async () => {
     const s = buildServer([`${url}/site/`]);
     await call(s, 'get_page', { slug: 'intro' });
@@ -376,4 +430,29 @@ describe('real binary', () => {
       expect(parsed[1].result.content[0].text).toContain('"ok"');
     } finally { await fs.remove(dir); }
   }, 30000);
+});
+
+describe('extractCodeExamples', () => {
+  it('handles backtick and tilde fences with language, title and meta', () => {
+    const md = '```js title="a.js" {1}\nlet a;\n```\n\n~~~py title=b.py\nx = 1\n~~~\n\n```\nplain\n```\n';
+    expect(extractCodeExamples(md)).toEqual([
+      { language: 'js', code: 'let a;', title: 'a.js', meta: 'title="a.js" {1}' },
+      { language: 'py', code: 'x = 1', title: 'b.py', meta: 'title=b.py' },
+      { language: '', code: 'plain', title: null, meta: '' },
+    ]);
+  });
+
+  it('keeps shorter nested fences inside a longer outer fence', () => {
+    const md = '````md\n```js\ninner\n```\n````\n\n~~~\n```\nnot closed by backticks\n~~~\n';
+    const r = extractCodeExamples(md);
+    expect(r).toHaveLength(2);
+    expect(r[0].code).toBe('```js\ninner\n```');
+    expect(r[1].code).toBe('```\nnot closed by backticks');
+  });
+
+  it('returns an unclosed fence at EOF and skips frontmatter', () => {
+    const md = '---\ntitle: T\n```fake\n---\n\n# H\n\n```sh\nnpm i\n';
+    expect(extractCodeExamples(md)).toEqual([{ language: 'sh', code: 'npm i', title: null, meta: '' }]);
+    expect(extractCodeExamples('')).toEqual([]);
+  });
 });

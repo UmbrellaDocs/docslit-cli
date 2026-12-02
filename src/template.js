@@ -12,6 +12,7 @@ import { hasTabs, tabIdForPage, tabLabel, resolvePageOptions, buildLayoutCss, co
 import { contextualItems, contextualItemsHtml, contextualMenuHtml, CONTEXTUAL_RUNTIME } from './contextual.js';
 import { renderIcon } from './nav-icons.js';
 import { renderMarkdown } from './unified.js';
+import { extractUpdates } from './changelog.js';
 import { htmlUsesMath } from './math.js';
 import { buildThemePickerHtml } from './theme-picker.js';
 import { resolveSiteThemeSync, buildThemeCss, buildHtmlTag, buildBaseTokens, themeSignatures, themeGoogleFontsHref, themeFontFaces, themeColors } from './themes.js';
@@ -301,6 +302,11 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
     seoTags += `\n  <meta property="og:url" content="${escHtml(canonicalUrl)}">`;
   }
   seoTags += `\n  <link rel="alternate" type="text/markdown" href="${escHtml(`${pathPrefix}/${id}.md`)}">`;
+  // Per-page changelog feed (default locale; versioned sites: the default version only), see writeUpdateFeeds.
+  if (canonicalUrl && !untranslated && currentLocale === i18n.defaultLocale
+      && (!currentVersion || currentVersion === versionConfig?.default) && extractUpdates(html).length) {
+    seoTags += `\n  <link rel="alternate" type="application/rss+xml" title="${escHtml(`${pageTitle} \u2013 ${siteTitle}`)}" href="${escHtml(`${canonicalUrl}.rss.xml`)}">`;
+  }
   seoTags += `\n  <meta property="og:type" content="article">`;
   seoTags += `\n  <meta property="og:title" content="${escHtml(pageTitle)}">`;
   seoTags += `\n  <meta property="og:site_name" content="${escHtml(siteTitle)}">`;

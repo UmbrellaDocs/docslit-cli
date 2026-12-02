@@ -2,11 +2,13 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
-import { spawn } from 'child_process';
+import { spawn, execFile } from 'child_process';
+import { promisify } from 'util';
 import { fileURLToPath } from 'url';
 import git from 'isomorphic-git';
 import * as nodeFs from 'node:fs';
 
+const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.join(__dirname, '..', 'bin', 'docslit.js');
 
@@ -139,7 +141,7 @@ describe('unversioned build: sidebar_title, math warning, offline assets, mcp-se
       name: 'Plain', sidebar: [{ group: 'Guide', pages: ['intro', 'long-title'] }, { group: 'Auto', autogenerate: 'auto' }],
     });
     await fs.outputFile(path.join(dir, 'docs/intro.md'), '---\ntitle: Introduction\n---\n\n# Introduction\n\nBad math $$\\foo{x}$$ here.\n');
-    await fs.outputFile(path.join(dir, 'docs/long-title.md'), '---\ntitle: A Very Long Page Title About Things\nsidebar_title: Short\n---\n\n# A Very Long Page Title About Things\n\nBody about okapis.\n');
+    await fs.outputFile(path.join(dir, 'docs/long-title.md'), '---\ntitle: A Very Long Page Title About Things\nsidebar_title: Short\n---\n\n# A Very Long Page Title About Things\n\nBody about okapis.\n\n```JS title="a.js"\nokapi();\n```\n\n```bash\nnpm i okapi\n```\n');
     await fs.outputFile(path.join(dir, 'docs/auto/a.md'), '---\ntitle: Auto Page Title\nsidebar_title: Auto Short\n---\n\n# Auto Page Title\n');
   });
   afterAll(async () => { await fs.remove(dir); });
@@ -194,4 +196,33 @@ describe('unversioned build: sidebar_title, math warning, offline assets, mcp-se
     expect(textOf(res.get(4))).toMatch(/long-title/);
     expect(res.get(5).result.isError).toBe(true);
   });
+
+  it('unversioned mcp-server.js serves code examples, navigation and prompts', async () => {
+    await execFileAsync(process.execPath, ['--check', path.join(out, 'mcp-server.js')]);
+    const res = await driveStdio(path.join(out, 'mcp-server.js'), [
+      { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+      { id: 2, method: 'tools/list' },
+      call(3, 'get_code_examples', { slug: 'long-title' }),
+      call(4, 'get_code_examples', { slug: 'long-title', language: 'js' }),
+      call(5, 'get_code_examples', { slug: 'nope' }),
+      call(6, 'get_navigation', {}),
+      { id: 7, method: 'prompts/list' },
+      { id: 8, method: 'prompts/get', params: { name: 'answer_from_docs', arguments: { question: 'How?' } } },
+      { id: 9, method: 'prompts/get', params: { name: 'implement_with_docs', arguments: { task: 'add okapi' } } },
+      { id: 10, method: 'prompts/get', params: { name: 'nope', arguments: {} } },
+    ]);
+    expect(res.get(1).result.capabilities.prompts).toBeDefined();
+    expect(res.get(2).result.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['get_code_examples', 'get_navigation']));
+    const all = JSON.parse(textOf(res.get(3)));
+    expect(all.count).toBe(2);
+    expect(all.examples[0]).toMatchObject({ language: 'JS', code: 'okapi();', title: 'a.js' });
+    expect(JSON.parse(textOf(res.get(4))).examples.map((e) => e.language)).toEqual(['JS']);
+    expect(res.get(5).result.isError).toBe(true);
+    expect(textOf(res.get(6))).toBe(await fs.readFile(path.join(out, 'sitemap.md'), 'utf8'));
+    expect(res.get(7).result.prompts.map((p) => p.name)).toEqual(['answer_from_docs', 'implement_with_docs']);
+    expect(res.get(8).result.messages[0].content.text).toMatch(/How\?[\s\S]*search_docs[\s\S]*get_page/);
+    expect(res.get(9).result.messages[0].content.text).toMatch(/add okapi[\s\S]*get_code_examples/);
+    expect(res.get(10).error.code).toBe(-32602);
+  });
 });
+

@@ -30,3 +30,28 @@ function matter(raw) {
 matter.stringify = stringifyFrontmatter;
 
 export default matter;
+
+/** Plain text of the first ATX `# ` H1 in a Markdown body (outside fenced code), or null. */
+export function titleFromMarkdown(body) {
+  let fence = null;
+  for (const line of String(body || '').split(/\r?\n/)) {
+    const f = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (f) {
+      if (!fence) fence = f[1];
+      else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const m = line.match(/^ {0,3}#[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/);
+    if (!m) continue;
+    const text = m[1]
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/`+([^`]*)`+/g, '$1')
+      .replace(/(\*\*|__)(.+?)\1/g, '$2')
+      .replace(/(\*|_)(.+?)\1/g, '$2')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (text) return text;
+  }
+  return null;
+}

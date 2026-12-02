@@ -176,3 +176,14 @@ describe('agent renditions', () => {
     expect(JSON.stringify(out)).not.toContain('foo.agent');
   });
 });
+
+describe('sidebar label from H1', () => {
+  it('derives the label from the H1 unless frontmatter title is set', async () => {
+    const { parseDoc } = await import('./markdown.js');
+    const { sidebarLabel } = await import('./sidebar.js');
+    const { meta } = await parseDoc('# My **Page**\n\nBody\n');
+    expect(sidebarLabel(meta)).toBe('My Page');
+    const fm = await parseDoc('---\ntitle: Explicit\n---\n# Other\n');
+    expect(sidebarLabel(fm.meta)).toBe('Explicit');
+  });
+});

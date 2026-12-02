@@ -9,6 +9,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import pc from 'picocolors';
+import { defaultConfigFor } from './config.js';
 import { generateAuthorSkill, readMigrateSkill, generateAgentsBlock, splitSkill } from './skill-gen.js';
 
 export const AGENT_TOOLS = ['claude', 'cursor', 'copilot', 'windsurf', 'codex', 'gemini'];
@@ -22,9 +23,13 @@ const MCP_ENTRY = { command: 'npx', args: ['-y', 'docslit', 'mcp'] };
 /** Read docslit.json (raw, unexpanded) and summarize what instructions need to know. */
 export async function inspectProject(dir) {
   const configPath = path.join(dir, 'docslit.json');
-  if (!await fs.pathExists(configPath)) return null;
   let config;
-  try { config = JSON.parse(await fs.readFile(configPath, 'utf8')); } catch { config = {}; }
+  if (!await fs.pathExists(configPath)) {
+    config = await defaultConfigFor(dir);
+    if (!config) return null;
+  } else {
+    try { config = JSON.parse(await fs.readFile(configPath, 'utf8')); } catch { config = {}; }
+  }
 
   const project = { name: config.name, docsDir: 'docs', sidebarMode: 'explicit', groups: [] };
   const sb = config.sidebar;

@@ -1,7 +1,8 @@
 import fs from 'fs-extra';
 import path from 'path';
 import pc from 'picocolors';
-import matter from './frontmatter.js';
+import matter, { titleFromMarkdown } from './frontmatter.js';
+import { defaultConfigFor } from './config.js';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -382,15 +383,16 @@ async function checkConfig(dir) {
   const issues = [];
   const cfgPath = path.join(dir, 'docslit.json');
 
-  if (!await fs.pathExists(cfgPath)) {
+  let config;
+  const zeroConfig = !await fs.pathExists(cfgPath) ? await defaultConfigFor(dir) : null;
+  if (!zeroConfig && !await fs.pathExists(cfgPath)) {
     issues.push(issue('warning', 'docslit.json', null,
-      'docslit.json not found — run `docslit init` to scaffold one'));
+      'docslit.json not found — run `docslit init` to scaffold one, or add a docs/ folder of .md files'));
     return { issues, config: null, slugs: new Set() };
   }
 
-  let config;
   try {
-    config = await fs.readJson(cfgPath);
+    config = zeroConfig || await fs.readJson(cfgPath);
   } catch (e) {
     issues.push(issue('error', 'docslit.json', null, `JSON parse error: ${e.message}`));
     return { issues, config: null, slugs: new Set() };
@@ -607,7 +609,7 @@ async function checkFrontmatter(cache, files, dir, issues, config = null) {
     }
     const data = fm.data || {};
 
-    if (!data.title) {
+    if (!data.title && !titleFromMarkdown(fm.content)) {
       issues.push(issue('warning', rel, null,
         'Missing frontmatter field: "title" — page will show filename as heading'));
     }

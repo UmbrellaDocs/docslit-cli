@@ -1,4 +1,5 @@
-// Text & Callout components: wc-callout, wc-alert, wc-banner, wc-badge, wc-tooltip, wc-update
+// Text & Callout components: wc-callout, wc-alert, wc-banner, wc-badge, wc-tooltip, wc-update, wc-update-filter
+import { visibleEntries } from '../changelog.js';
 
 export default `
 // ── WC-CALLOUT / WC-ALERT ──────────────────────────────────────────────────
@@ -149,6 +150,7 @@ class WcUpdate extends LitElement {
   static properties={version:{type:String},type:{type:String},date:{type:String},label:{type:String},description:{type:String},tags:{type:String}};
   static styles=css\`
     :host{display:block;margin:0 0 20px;--c:var(--accent,#01696f)}
+    :host([hidden]){display:none}
     .wrap{display:flex;align-items:flex-start;gap:14px;padding:14px 18px;border-radius:var(--radius-lg,10px);border:1px solid var(--border,#2a2a2a);background:var(--surface,#111)}
     .badge{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--r-pill,100px);font-family:var(--font-sans,'Inter',sans-serif);font-size:11px;font-weight:700;border:1px solid color-mix(in srgb,var(--c) 35%,transparent);background:color-mix(in srgb,var(--c) 14%,transparent);color:color-mix(in srgb,var(--c) 50%,var(--text,#f0f0f0));white-space:nowrap;flex-shrink:0;text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
     .added{--c:#10b981}.changed,.updated{--c:#3b82f6}.fixed{--c:#f59e0b}.removed,.deprecated{--c:#ef4444}.security{--c:#a855f7}
@@ -181,4 +183,32 @@ class WcUpdate extends LitElement {
   }
 }
 customElements.define('wc-update',_lazy(WcUpdate));
+
+// ── WC-UPDATE-FILTER ───────────────────────────────────────────────────────
+// Inserted at build time before the first tagged <wc-update> when a page has 2+ distinct tags.
+// Reads the \`tags\` attribute of the sibling wc-update elements and hides non-matching ones.
+${visibleEntries.toString().replace('function visibleEntries','function _dlVisibleEntries')}
+class WcUpdateFilter extends LitElement {
+  static properties={_sel:{state:true}};
+  static styles=css\`
+    :host{display:block;margin:0 0 16px}
+    .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-family:var(--font-sans,'Inter',sans-serif)}
+    button{font:inherit;font-size:12px;font-weight:600;padding:2px 10px;border-radius:var(--r-pill,100px);border:1px solid var(--border,#2a2a2a);color:var(--text2,#a0a0a0);background:var(--surface,#111);cursor:pointer}
+    button:hover{border-color:var(--accent,#01696f);color:var(--text,#f0f0f0)}
+    button[aria-pressed=true]{border-color:var(--accent,#01696f);color:var(--text,#f0f0f0);background:color-mix(in srgb,var(--accent,#01696f) 18%,transparent)}
+    button:focus-visible{outline:2px solid var(--accent,#01696f);outline-offset:2px}
+    .clear{border-style:dashed}
+  \`;
+  constructor(){super();this._sel=[];}
+  _entries(){return this.parentElement?[...this.parentElement.children].filter(e=>e.localName==='wc-update'):[];}
+  _tagsOf(e){return (e.getAttribute('tags')||'').split(',').map(s=>s.trim()).filter(Boolean);}
+  _all(){const out=[];for(const e of this._entries())for(const t of this._tagsOf(e))if(out.indexOf(t)===-1)out.push(t);return out;}
+  _apply(){const ent=this._entries();const vis=_dlVisibleEntries(ent.map(e=>this._tagsOf(e)),this._sel);ent.forEach((e,i)=>{e.hidden=!vis[i];});}
+  _toggle(t){this._sel=this._sel.indexOf(t)===-1?[...this._sel,t]:this._sel.filter(x=>x!==t);this._apply();}
+  _clear(){this._sel=[];this._apply();}
+  render(){
+    return html\`<div class="bar" role="group" aria-label="Filter by tag">\${this._all().map(t=>html\`<button type="button" aria-pressed=\${this._sel.indexOf(t)!==-1?'true':'false'} @click=\${()=>this._toggle(t)}>\${t}</button>\`)}\${this._sel.length?html\`<button type="button" class="clear" @click=\${()=>this._clear()}>Clear</button>\`:nothing}</div>\`;
+  }
+}
+customElements.define('wc-update-filter',WcUpdateFilter);
 `;

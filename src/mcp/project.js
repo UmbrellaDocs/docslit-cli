@@ -4,7 +4,8 @@
  */
 import path from 'path';
 import fs from 'fs-extra';
-import { parseFrontmatter } from '../frontmatter.js';
+import { parseFrontmatter, titleFromMarkdown } from '../frontmatter.js';
+import { defaultConfigFor } from '../config.js';
 import { expandAllSidebars } from '../auto-sidebar.js';
 import { buildPageTabMap, collectHiddenIds } from '../navigation.js';
 import { collectPageIds } from '../sidebar.js';
@@ -63,16 +64,18 @@ export async function resolvePage(dir, rawId) {
 }
 
 export async function hasProjectConfig(dir) {
-  return fs.pathExists(path.join(dir, 'docslit.json'));
+  return (await fs.pathExists(path.join(dir, 'docslit.json'))) || !!(await defaultConfigFor(dir));
 }
 
 /** Read docslit.json without exiting. Returns { config, sidebar, tabs, error } (sidebar is flat; tabs is null without tabs). */
 export async function readProjectConfig(dir) {
   const configPath = path.join(dir, 'docslit.json');
-  if (!await fs.pathExists(configPath)) return { config: null, sidebar: [], tabs: null, error: 'docslit.json not found' };
   let config;
   try {
-    config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    if (!await fs.pathExists(configPath)) {
+      config = await defaultConfigFor(dir);
+      if (!config) return { config: null, sidebar: [], tabs: null, error: 'docslit.json not found' };
+    } else config = JSON.parse(await fs.readFile(configPath, 'utf8'));
   } catch (e) {
     return { config: null, sidebar: [], tabs: null, error: `docslit.json is not valid JSON: ${e.message}` };
   }
@@ -140,10 +143,10 @@ export async function listProjectPages(dir) {
     if (rel.split('/').some((s) => s.startsWith('_'))) continue; // _reusables etc.
     const id = rel.replace(/\.(md|mdx)$/i, '');
     const raw = await fs.readFile(abs, 'utf8');
-    const { data } = safeFrontmatter(raw);
+    const { data, content } = safeFrontmatter(raw);
     byId.set(id, {
       id,
-      title: data.title || null,
+      title: data.title || titleFromMarkdown(content) || null,
       description: data.description || data.desc || '',
       file: `docs/${rel}`,
     });

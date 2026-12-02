@@ -22,6 +22,8 @@ wc-step:is(:not(:defined),[data-dl-defer])::before { content: ''; position: abso
 /* host spacing: the global reset (margin/padding 0) beats :host rules, so spacing lives here */
 wc-tiles, wc-accordion-group, wc-update { margin-bottom: 20px; }
 wc-update > :first-child { margin-top: 0 !important; }
+wc-update[hidden] { display: none; }
+wc-update-filter:is(:not(:defined),[data-dl-defer]) { display: block; min-height: 28px; margin-bottom: 16px; }
 wc-image { display: block; margin: 1rem 0; }
 wc-responses, wc-playground { display: block; margin-bottom: 20px; }
 wc-api-examples { display: block; margin-bottom: 24px; }
