@@ -23,6 +23,7 @@ import {
   buildAgentDirectiveMarkdown,
   buildMarkdownPattern,
   contentSignalValue,
+  agentDiscoveryHeaders,
   getAgentBaseUrl,
   getLlmsTxtUrl,
   getMarkdownUrl,
@@ -1519,13 +1520,7 @@ export function onRequest(context) {
 
   const sourcePrefix = basePath || '';
   // Agent discovery headers for every response: llms.txt pointer and Content-Signal.
-  const discovery = [];
-  const links = [];
-  if (llmsTxt) links.push(`<${sourcePrefix}/llms.txt>; rel="describedby llms-txt"; type="text/plain"`);
-  if (skills) links.push(`<${sourcePrefix}${SKILLS_INDEX_PATH}>; rel="agent-skills"; type="application/json"`);
-  if (links.length) discovery.push(['Link', links.join(', ')]);
-  const signal = contentSignalValue(config);
-  if (signal) discovery.push(['Content-Signal', signal]);
+  const discovery = agentDiscoveryHeaders(config, { basePath: sourcePrefix, llmsTxt, skills });
   const vercelConfig = {
     headers: [
       {
