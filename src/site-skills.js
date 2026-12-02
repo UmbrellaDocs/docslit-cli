@@ -7,7 +7,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { createHash } from 'crypto';
 import * as yaml from 'js-yaml';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { ensureDir, writeFileIfChanged } from './fs-helpers.js';
 import { getAgentBaseUrl, getMarkdownUrl, getLlmsTxtUrl } from './agent-docs.js';
 import { slugify } from './navigation.js';

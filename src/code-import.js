@@ -10,7 +10,7 @@
  * must stay inside it. Used by preprocess (build/dev) and validate.
  */
 import path from 'path';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 
 const FENCE_OPEN_RE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const IMPORT_KEYS = new Set(['file', 'lines', 'region']);

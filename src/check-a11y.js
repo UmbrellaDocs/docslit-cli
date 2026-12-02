@@ -4,10 +4,10 @@
  */
 import http from 'node:http';
 import path from 'node:path';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { loadConfig } from './config.js';
 import { resolveOutDir } from './deploy.js';
 import { normalizeBasePath } from './site-config.js';

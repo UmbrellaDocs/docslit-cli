@@ -1,5 +1,5 @@
 // Shared navigation helpers (page lookup, sidebar item building, OpenAPI expansion).
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import path from 'path';
 
 export const OP_RE = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|WEBHOOK|TRACE)\s+(\S.*)$/i;

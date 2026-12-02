@@ -4,7 +4,7 @@
  * reference tools when no project exists yet).
  */
 import path from 'path';
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import { getComponentManifest, getComponent, getCategoryLabels } from '../component-manifest.js';
 import { readSchema } from '../schema-cmd.js';
 import { checkMarkup, nearest } from '../markup-check.js';

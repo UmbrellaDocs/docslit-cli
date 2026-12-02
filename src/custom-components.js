@@ -8,7 +8,7 @@
  * agree on what is "custom" (not just names starting with `wc-`).
  */
 import path from 'path';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 
 const SCRIPT_RE = /\.(?:js|mjs|cjs|ts|mts)$/;
 

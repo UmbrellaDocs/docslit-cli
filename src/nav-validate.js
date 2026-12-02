@@ -4,7 +4,7 @@
  * into issues. Codes are stable (machine consumers key on them).
  */
 import path from 'path';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import {
   collectIds, resolveSiteLayout, normalizeContextual, normalizeNavbarLink, resolveLayoutName,
   PAGE_LAYOUTS, fmGet, slugify,

@@ -2,8 +2,8 @@
  * docslit deploy — write static hosting recipe files (does not host).
  */
 import path from 'path';
-import fs from 'fs-extra';
-import pc from 'picocolors';
+import fs from './fsx.js';
+import pc from './term-colors.js';
 import { loadConfig, getAllPageIds, getVersionConfig } from './config.js';
 import { normalizeBasePath } from './site-config.js';
 import { PREFERS_MARKDOWN_SRC } from './negotiation.js';

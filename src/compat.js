@@ -1,5 +1,5 @@
 import path from 'path';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import crypto from 'crypto';
 import { detectFormat, runImport } from './import.js';
 

@@ -7,15 +7,14 @@
  * URL:  http://localhost:4000
  */
 
-import express from 'express';
 import path from 'path';
 import fs from 'node:fs/promises';
 import { pathExists } from '../src/fs-helpers.js';
 import { fileURLToPath } from 'url';
 import { createServer } from 'http';
-import { WebSocketServer } from 'ws';
-import chokidar from 'chokidar';
-import pc from 'picocolors';
+import { createApp, serveStatic, attachLiveReload } from '../src/dev-server.js';
+import { watchPaths } from '../src/watch.js';
+import pc from '../src/term-colors.js';
 import { parseDoc } from '../src/markdown.js';
 import { renderShell } from '../src/template.js';
 
@@ -39,33 +38,17 @@ const PREVIEW_CONFIG = {
   ],
 };
 
-const app = express();
+const app = createApp();
 const server = createServer(app);
-const wss = new WebSocketServer({ server });
-
-const clients = new Set();
-wss.on('connection', (ws) => {
-  clients.add(ws);
-  ws.on('close', () => clients.delete(ws));
-});
-
-function broadcast(event) {
-  const msg = JSON.stringify(event);
-  for (const client of clients) {
-    if (client.readyState === 1) client.send(msg);
-  }
-}
+const { broadcast } = attachLiveReload(server);
 
 // Watch both preview markdown files and component source files — any change
 // triggers a browser reload so edits to components are instantly visible.
-const watcher = chokidar.watch([
+watchPaths([
   PREVIEW_DIR,
   path.join(ROOT, 'src/components'),
   path.join(ROOT, 'src/template.js'),
-], { ignoreInitial: true });
-
-watcher.on('all', (event, filePath) => {
-  if (event.endsWith('Dir')) return;
+], (filePath) => {
   const resolved = path.resolve(filePath);
   const componentsDir = path.join(ROOT, 'src/components');
   if (!(resolved.startsWith(PREVIEW_DIR + path.sep) && resolved.endsWith('.md')) &&
@@ -77,7 +60,7 @@ watcher.on('all', (event, filePath) => {
 });
 
 // Serve local Lit vendor bundles (no CDN requests)
-app.use('/vendor', express.static(path.join(ROOT, 'src/vendor')));
+app.use('/vendor', serveStatic(path.join(ROOT, 'src/vendor')));
 
 // API: list pages
 app.get('/api/pages', (_req, res) => {

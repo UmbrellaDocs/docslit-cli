@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync, rmSync }
 import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 
 export const CONFIG_DIR = path.join(os.homedir(), '.docslit');
 export const CONFIG_PATH = path.join(CONFIG_DIR, 'config.json');

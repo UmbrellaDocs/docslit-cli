@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import { buildLlmsFiles, getLlmsLimits, FULL_TRUNCATED_MARKER } from './llms-index.js';
 import { translateCssHooks } from './css-hooks.js';
 import { pathExists, ensureDir, emptyDir, writeFileIfChanged, copyFileIfChanged } from './fs-helpers.js';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { fileURLToPath } from 'url';
 import { loadConfig, getAllPageIds, getVersionConfig, getOpenAPIConfig, getVersionNavigation, getChangedDocs, gitReadFile } from './config.js';
 import { parseDoc } from './markdown.js';

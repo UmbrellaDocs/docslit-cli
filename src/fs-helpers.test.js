@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
-import nodeFs from 'node:fs';
 import { mkdtemp, mkdir, readFile, readlink, readdir, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
-import git from 'isomorphic-git';
+import git from './test-fixtures/git.js';
 import { copyFileIfChanged, emptyDir, pathExists, readJson } from './fs-helpers.js';
 import { getFileLastmod, getPageLastmods } from './git-dates.js';
 import { detectEditUrl } from './config.js';
@@ -72,37 +71,36 @@ describe('filesystem helpers', () => {
 
   it('uses git history for last-modified dates', async () => {
     const file = path.join(dir, 'page.md');
-    await git.init({ fs: nodeFs, dir, defaultBranch: 'main' });
+    await git.init({ dir, defaultBranch: 'main' });
     await writeFile(file, '# Page');
-    await git.add({ fs: nodeFs, dir, filepath: 'page.md' });
+    await git.add({ dir, filepath: 'page.md' });
     await git.commit({
-      fs: nodeFs,
       dir,
       message: 'Add page',
-      author: { name: 'Test', email: 'test@example.com', timestamp: 1577836800, timezoneOffset: 0 },
+      author: { name: 'Test', email: 'test@example.com', timestamp: 1577836800 },
     });
 
     expect(await getFileLastmod(dir, 'page.md')).toBe('2020-01-01');
   });
 
   it('shares Git history work without changing individual dates or file fallbacks', async () => {
-    await git.init({ fs: nodeFs, dir, defaultBranch: 'main' });
+    await git.init({ dir, defaultBranch: 'main' });
     await mkdir(path.join(dir, 'docs'));
     for (const name of ['first', 'second']) await writeFile(path.join(dir, 'docs', `${name}.md`), `# ${name}`);
-    await git.add({ fs: nodeFs, dir, filepath: 'docs/first.md' });
-    await git.add({ fs: nodeFs, dir, filepath: 'docs/second.md' });
-    const author = { name: 'Test', email: 'test@example.com', timestamp: 1577836800, timezoneOffset: 0 };
-    const base = await git.commit({ fs: nodeFs, dir, message: 'Base', author });
-    await git.writeRef({ fs: nodeFs, dir, ref: 'refs/heads/side', value: base });
+    await git.add({ dir, filepath: 'docs/first.md' });
+    await git.add({ dir, filepath: 'docs/second.md' });
+    const author = { name: 'Test', email: 'test@example.com', timestamp: 1577836800 };
+    const base = await git.commit({ dir, message: 'Base', author });
+    await git.writeRef({ dir, ref: 'refs/heads/side', value: base });
     await writeFile(path.join(dir, 'docs', 'first.md'), '# changed');
-    await git.add({ fs: nodeFs, dir, filepath: 'docs/first.md' });
-    await git.commit({ fs: nodeFs, dir, message: 'Main', author: { ...author, timestamp: 1577923200 } });
-    await git.checkout({ fs: nodeFs, dir, ref: 'side' });
+    await git.add({ dir, filepath: 'docs/first.md' });
+    await git.commit({ dir, message: 'Main', author: { ...author, timestamp: 1577923200 } });
+    await git.checkout({ dir, ref: 'side' });
     await writeFile(path.join(dir, 'docs', 'second.md'), '# side');
-    await git.add({ fs: nodeFs, dir, filepath: 'docs/second.md' });
-    const side = await git.commit({ fs: nodeFs, dir, message: 'Side', author: { ...author, timestamp: 1578009600 } });
-    await git.checkout({ fs: nodeFs, dir, ref: 'main' });
-    await git.merge({ fs: nodeFs, dir, theirs: side, author: { ...author, timestamp: 1578096000 } });
+    await git.add({ dir, filepath: 'docs/second.md' });
+    const side = await git.commit({ dir, message: 'Side', author: { ...author, timestamp: 1578009600 } });
+    await git.checkout({ dir, ref: 'main' });
+    await git.merge({ dir, theirs: side, author: { ...author, timestamp: 1578096000 } });
     await writeFile(path.join(dir, 'docs', 'untracked.md'), '# untracked');
     const pages = { first: {}, second: {}, untracked: {}, missing: {} };
     const expected = {};
@@ -111,16 +109,16 @@ describe('filesystem helpers', () => {
   });
 
   it('detects GitHub edit URLs, preferring upstream and its main ref', async () => {
-    await git.init({ fs: nodeFs, dir, defaultBranch: 'main' });
-    await git.addRemote({ fs: nodeFs, dir, remote: 'origin', url: 'https://github.com/acme/origin.git' });
-    await git.addRemote({ fs: nodeFs, dir, remote: 'upstream', url: 'git@github.com:acme/upstream.git' });
+    await git.init({ dir, defaultBranch: 'main' });
+    await git.addRemote({ dir, remote: 'origin', url: 'https://github.com/acme/origin.git' });
+    await git.addRemote({ dir, remote: 'upstream', url: 'git@github.com:acme/upstream.git' });
     await writeFile(path.join(dir, 'page.md'), '# Page');
-    await git.add({ fs: nodeFs, dir, filepath: 'page.md' });
+    await git.add({ dir, filepath: 'page.md' });
     const oid = await git.commit({
-      fs: nodeFs, dir, message: 'Add page',
+      dir, message: 'Add page',
       author: { name: 'Test', email: 'test@example.com' },
     });
-    await git.writeRef({ fs: nodeFs, dir, ref: 'refs/remotes/upstream/main', value: oid });
+    await git.writeRef({ dir, ref: 'refs/remotes/upstream/main', value: oid });
     const expected = 'https://www.draftview.app/edit?url=https://github.com/acme/upstream/blob/main/docs';
     expect(await detectEditUrl(dir)).toBe(expected);
     const configModule = new URL('./config.js', import.meta.url).href;
@@ -610,7 +608,7 @@ describe('build filesystem behavior', () => {
       import { registerHooks } from 'node:module';
       registerHooks({ resolve(specifier, context, nextResolve) {
         if (specifier.endsWith('/src/build.js')) process.stderr.write('BUILD LOADED\\n');
-        if (/^(isomorphic-git|@redocly\\/openapi-core|pdf-lib|express)(\\/|$)/.test(specifier)) {
+        if (/^(@redocly\\/openapi-core|pdf-lib)(\\/|$)/.test(specifier)) {
           process.stderr.write('OPTIONAL: ' + specifier + '\\n');
         }
         return nextResolve(specifier, context);
@@ -633,11 +631,11 @@ describe('build filesystem behavior', () => {
     };
     await writeFile(path.join(dir, 'docslit.json'), JSON.stringify(config));
     await writeFile(path.join(dir, 'docs', 'intro.md'), '# Hello');
-    await git.init({ fs: nodeFs, dir, defaultBranch: 'main' });
-    await git.add({ fs: nodeFs, dir, filepath: 'docslit.json' });
-    await git.add({ fs: nodeFs, dir, filepath: 'docs/intro.md' });
-    const oid = await git.commit({ fs: nodeFs, dir, message: 'Docs', author: { name: 'Test', email: 'test@example.com' } });
-    await git.writeRef({ fs: nodeFs, dir, ref: 'refs/heads/old', value: oid });
+    await git.init({ dir, defaultBranch: 'main' });
+    await git.add({ dir, filepath: 'docslit.json' });
+    await git.add({ dir, filepath: 'docs/intro.md' });
+    const oid = await git.commit({ dir, message: 'Docs', author: { name: 'Test', email: 'test@example.com' } });
+    await git.writeRef({ dir, ref: 'refs/heads/old', value: oid });
     const runBuild = () => execFileAsync(process.execPath, [
       cli, 'build', '--incremental', '--no-minify', '--no-og-images', '--no-search-index', '--no-llms-txt', '--profile',
     ], { cwd: dir, timeout: 60000 });

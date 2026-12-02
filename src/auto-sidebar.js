@@ -10,7 +10,7 @@
  * Pure apart from reading the docs tree through a "source" (fs or git tree).
  */
 import path from 'path';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import { parseFrontmatter } from './frontmatter.js';
 import { applyNavigation, normalizeDir, isHiddenMeta, slugify, collectIds } from './navigation.js';
 

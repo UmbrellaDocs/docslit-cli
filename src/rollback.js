@@ -1,4 +1,4 @@
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import readline from 'node:readline';
 import { requireAuth, bearer, authHint, getFlag } from './cloud-auth.js';
 

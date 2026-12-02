@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import zlib from 'zlib';
 import os from 'os';
 import path from 'path';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import { encodePng, generateOgImage } from './og-image.js';
 
 function paeth(a, b, c) {

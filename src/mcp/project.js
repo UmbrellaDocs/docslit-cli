@@ -3,7 +3,7 @@
  * non-printing and non-exiting (unlike config.js loadConfig).
  */
 import path from 'path';
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import { parseFrontmatter, titleFromMarkdown } from '../frontmatter.js';
 import { defaultConfigFor } from '../config.js';
 import { expandAllSidebars } from '../auto-sidebar.js';

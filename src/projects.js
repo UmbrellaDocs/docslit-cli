@@ -1,4 +1,4 @@
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { requireAuth, bearer, authHint } from './cloud-auth.js';
 
 export async function projects() {

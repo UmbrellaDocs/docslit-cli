@@ -6,9 +6,9 @@
  * docs in this project. AGENTS.md (the cross-tool standard) is always written;
  * tool-specific files are added for detected tools, or all with `--tool all`.
  */
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { defaultConfigFor } from './config.js';
 import { generateAuthorSkill, readMigrateSkill, generateAgentsBlock, splitSkill } from './skill-gen.js';
 

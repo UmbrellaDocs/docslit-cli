@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';

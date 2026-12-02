@@ -1,6 +1,6 @@
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import {
   buildBrandThemeTemplate,
   BRAND_THEME_EXAMPLE_FILENAME,

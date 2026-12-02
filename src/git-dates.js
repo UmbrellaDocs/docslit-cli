@@ -2,31 +2,28 @@
  * git lastmod helpers for sitemap.
  */
 import fs from 'node:fs/promises';
-import nodeFs from 'node:fs';
 import path from 'path';
-import git from 'isomorphic-git';
+import { lastCommitTimes } from './git.js';
 
+const isoDate = (d) => d.toISOString().split('T')[0];
+
+/**
+ * Last-modified date (YYYY-MM-DD) of `filePath`: its last commit, else its mtime, else today.
+ * Pass the same `cache` object across calls to read git history only once per `cwd`.
+ */
 export async function getFileLastmod(cwd, filePath, cache = {}) {
-  try {
-    const commits = await git.log({
-      fs: nodeFs,
-      dir: cwd,
-      filepath: filePath,
-      depth: 1,
-      cache,
-    });
-    if (commits[0]?.commit?.author?.timestamp) {
-      const d = new Date(commits[0].commit.author.timestamp * 1000);
-      return d.toISOString().split('T')[0];
-    }
-  } catch { /* not in git or no history */ }
+  cache.times ??= lastCommitTimes(cwd);
+  const times = await cache.times;
+  const rel = (path.isAbsolute(filePath) ? path.relative(cwd, filePath) : filePath).split(path.sep).join('/');
+  const ts = times?.get(path.posix.normalize(rel));
+  if (ts) return isoDate(new Date(ts * 1000));
 
   try {
     const abs = path.isAbsolute(filePath) ? filePath : path.join(cwd, filePath);
     const st = await fs.stat(abs);
-    return st.mtime.toISOString().split('T')[0];
+    return isoDate(st.mtime);
   } catch {
-    return new Date().toISOString().split('T')[0];
+    return isoDate(new Date());
   }
 }
 

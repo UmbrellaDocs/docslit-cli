@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { zipSync } from 'fflate';
 import { requireAuth, bearer, authHint, getFlag } from './cloud-auth.js';
 

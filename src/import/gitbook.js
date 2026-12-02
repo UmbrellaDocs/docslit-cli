@@ -1,5 +1,5 @@
 // GitBook: SUMMARY.md / .gitbook.yaml -> docslit.json, and `{% … %}` block tags -> MDX the engine understands.
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import path from 'path';
 import { load as yamlLoad } from 'js-yaml';
 import { buildThemeConfig } from './theme.js';
