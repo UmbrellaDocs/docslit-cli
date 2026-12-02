@@ -96,7 +96,10 @@ function indexExcludedIds(config, pagesData) {
 
 /** First page that should be the site's entry point: a visible page, falling back to any page. */
 function firstVisibleId(config, pagesData) {
-  const ids = Object.keys(pagesData);
+  // Sidebar order, not pagesData key order: locale builds fill pagesData from
+  // Promise.all, so its keys follow whichever page finished parsing first.
+  const ordered = Array.isArray(config.sidebar) ? getAllPageIds(config).filter((id) => pagesData[id]) : [];
+  const ids = [...new Set([...ordered, ...Object.keys(pagesData)])];
   const hidden = indexExcludedIds(config, pagesData);
   if (hasTabs(config)) {
     for (const tab of config.tabs) {

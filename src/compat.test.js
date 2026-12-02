@@ -3,11 +3,12 @@ import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
+import { stripVTControlCharacters } from 'util';
 import { fileURLToPath } from 'url';
 import { prepareCompatProject, syncDir, assertSafeCacheDir, COMPAT_SUBDIR } from './compat.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../bin/docslit.js');
-const run = (args, cwd) => new Promise((resolve) => execFile('node', [BIN, ...args], { cwd, timeout: 90000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr })));
+const run = (args, cwd) => new Promise((resolve) => execFile('node', [BIN, ...args], { cwd, timeout: 90000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout: stripVTControlCharacters(stdout), stderr: stripVTControlCharacters(stderr) })));
 
 async function makeMintlify(dir) {
   await fs.outputJson(path.join(dir, 'docs.json'), {

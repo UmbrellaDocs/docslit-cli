@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
+import { stripVTControlCharacters } from 'util';
 import {
   startStaticServer, discoverPages, tagsForLevel, shouldFail, summarize,
   formatText, formatJson, formatGithub, runA11yCheck, normalizeViolations,
@@ -123,7 +124,7 @@ describe('normalizeViolations', () => {
 
 describe('formatters', () => {
   it('text groups by rule with a summary', () => {
-    const t = formatText(FAKE);
+    const t = stripVTControlCharacters(formatText(FAKE));
     expect(t).toContain('color-contrast');
     expect(t).toContain('wc-callout >>> p.a');
     expect(t).toContain('2 violations across 1 page');
