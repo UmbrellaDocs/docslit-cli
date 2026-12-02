@@ -161,6 +161,15 @@ describe('build + deploy --vercel', () => {
     });
   });
 
+  it('the root vercel.json from deploy --vercel carries the same headers as dist/vercel.json', async () => {
+    const res = await run(['deploy', '--vercel'], dir);
+    expect(res.code).toBe(0);
+    const root = await fs.readJson(path.join(dir, 'vercel.json'));
+    const built = await fs.readJson(path.join(dir, 'dist/vercel.json'));
+    expect(root.outputDirectory).toBe('dist');
+    expect(root.headers).toEqual(built.headers);
+  });
+
   it('dist/_headers marks .md noindex and advertises llms.txt on every response', async () => {
     const headers = await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8');
     expect(headers).toBe('/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: noindex\n'

@@ -75,3 +75,20 @@ export function contentSignalValue(config) {
     .map(([key, token]) => `${token}=${signals[key] ? 'yes' : 'no'}`)
     .join(', ');
 }
+
+/**
+ * Agent discovery response headers for every path, as [name, value] pairs: one Link header
+ * (llms.txt, plus the skills index when skills output is on) and Content-Signal when set.
+ * Shared by the build's _headers/vercel.json and `docslit deploy --vercel`.
+ */
+export function agentDiscoveryHeaders(config, { basePath = '', llmsTxt = true, skills = false } = {}) {
+  const prefix = basePath || '';
+  const links = [];
+  if (llmsTxt) links.push(`<${prefix}/llms.txt>; rel="describedby llms-txt"; type="text/plain"`);
+  if (skills) links.push(`<${prefix}/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"`);
+  const out = [];
+  if (links.length) out.push(['Link', links.join(', ')]);
+  const signal = contentSignalValue(config);
+  if (signal) out.push(['Content-Signal', signal]);
+  return out;
+}
