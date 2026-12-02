@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
 import { fileURLToPath } from 'url';
-import { prepareCompatProject, syncDir } from './compat.js';
+import { prepareCompatProject, syncDir, assertSafeCacheDir, COMPAT_SUBDIR } from './compat.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../bin/docslit.js');
 const run = (args, cwd) => new Promise((resolve) => execFile('node', [BIN, ...args], { cwd, timeout: 90000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr })));
@@ -92,5 +92,34 @@ describe('Mintlify compatibility mode', () => {
     expect(await fs.readFile(path.join(b, 'edit.md'), 'utf8')).toBe('v2');
     expect(await fs.pathExists(path.join(b, 'gone/old.md'))).toBe(false);
     expect((await fs.stat(path.join(b, 'keep.md'))).mtimeMs).toBe(before);
+  });
+
+  it('refuses a cache path that goes through a symlink', async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'docslit-compat-outside-'));
+    try {
+      await fs.outputFile(path.join(outside, '.cache/docslit/mintlify/keep.txt'), 'keep');
+      await fs.symlink(outside, path.join(dir, 'node_modules'));
+      await expect(assertSafeCacheDir(dir, path.join(dir, COMPAT_SUBDIR))).rejects.toThrow(/symbolic link/);
+      expect(await fs.pathExists(path.join(outside, '.cache/docslit/mintlify/keep.txt'))).toBe(true);
+    } finally { await fs.remove(outside); }
+    await fs.remove(path.join(dir, 'node_modules'));
+    await expect(assertSafeCacheDir(dir, path.join(dir, COMPAT_SUBDIR))).resolves.toBeUndefined();
+  });
+
+  it('never copies files from outside the project into the conversion', async () => {
+    const site = path.join(dir, 'site');
+    await makeMintlify(site);
+    await fs.outputFile(path.join(dir, 'secret.txt'), 'TOPSECRET-config');
+    await fs.outputFile(path.join(dir, 'secret.png'), 'TOPSECRET-image');
+    await fs.outputFile(path.join(dir, 'secret.mdx'), 'TOPSECRET-snippet');
+    await fs.outputFile(path.join(dir, 'code.sh'), 'echo TOPSECRET-code');
+    const cfg = await fs.readJson(path.join(site, 'docs.json'));
+    await fs.outputJson(path.join(site, 'docs.json'), { ...cfg, logo: '../secret.txt', favicon: '../secret.png' });
+    await fs.outputFile(path.join(site, 'index.mdx'), '---\ntitle: Home\n---\n\nimport S from "../secret.mdx";\n\n![a](../secret.png)\n\n<Code src="../code.sh" />\n\n<S />\n');
+    const compat = await prepareCompatProject(site, { log: () => {} });
+    const files = [];
+    const walk = async (d) => { for (const e of await fs.readdir(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) await walk(f); else files.push(f); } };
+    await walk(compat.dir);
+    for (const f of files) expect(await fs.readFile(f, 'utf8'), f).not.toContain('TOPSECRET');
   });
 });

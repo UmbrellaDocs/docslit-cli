@@ -182,12 +182,26 @@ export class Importer {
     return (url, { line = null } = {}) => this.rewriteAsset(url, fromRel, line);
   }
 
+  /**
+   * True when `abs`, with symlinks resolved, lies inside the source tree or the asset root.
+   * Imported projects are untrusted: a reference such as `../../.ssh/id_rsa` must never be
+   * copied into the output, where a build would publish it.
+   */
+  inTree(abs) {
+    let real;
+    try { real = fs.realpathSync(abs); } catch { return false; }
+    if (!this._realRoots) {
+      this._realRoots = [...new Set([this.sourceDir, this.assetRoot].map((r) => { try { return fs.realpathSync(r); } catch { return path.resolve(r); } }))];
+    }
+    return this._realRoots.some((r) => { const rel = path.relative(r, real); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); });
+  }
+
   locateAsset(p, fromRel) {
     const cands = [];
     const fromAbs = path.join(this.sourceDir, fromRel);
     if (p.startsWith('/')) cands.push(path.join(this.assetRoot, p), path.join(this.sourceDir, p), path.join(this.sourceDir, 'docs', p));
     else cands.push(path.resolve(path.dirname(fromAbs), p), path.join(this.assetRoot, p), path.join(this.sourceDir, p), path.join(this.assetRoot, p.replace(/^(\.{1,2}\/)+/, '')));
-    for (const c of cands) { try { if (fs.statSync(c).isFile()) return c; } catch { /* next */ } }
+    for (const c of cands) { try { if (fs.statSync(c).isFile() && this.inTree(c)) return c; } catch { /* next */ } }
     return null;
   }
 
@@ -229,7 +243,7 @@ export class Importer {
     const cands = [path.join(this.assetRoot, p), path.join(this.sourceDir, p), path.join(this.sourceDir, 'docs', p)];
     for (const c of cands) {
       try {
-        if (fs.statSync(c).isFile()) {
+        if (fs.statSync(c).isFile() && this.inTree(c)) {
           const rel = posix(path.relative(this.assetRoot, c)).startsWith('..') ? posix(path.relative(this.sourceDir, c)) : posix(path.relative(this.assetRoot, c));
           this.rootAssets.set(c, rel);
           return rel;
@@ -255,7 +269,10 @@ export class Importer {
   }
 
   // ── page conversion ────────────────────────────────────────────────────────
-  async readSource(abs) { return fs.readFile(abs, 'utf8'); }
+  async readSource(abs) {
+    if (!this.inTree(abs)) throw new Error(`Refusing to read ${abs}: it is outside the source project.`);
+    return fs.readFile(abs, 'utf8');
+  }
 
   async convertFile(srcRel, { slug = null, isSnippet = false, outName = null } = {}) {
     const abs = path.join(this.sourceDir, srcRel);
@@ -431,7 +448,7 @@ export class Importer {
       this.outFiles.set(local, content);
       warnings.push({ severity: 'info', code: 'code-src-downloaded', message: `<Code src="${srcAttr}"> was downloaded to ${local}.`, action: `Referenced with file="${local}".`, fix: 'Keep a copy in sync with the origin if it changes.' });
     } else {
-      const abs = [path.resolve(path.dirname(path.join(this.sourceDir, fromRel)), srcAttr), path.join(this.assetRoot, srcAttr), path.join(this.sourceDir, srcAttr), path.join(this.assetRoot, srcAttr.replace(/^(\.{1,2}\/)+/, ''))].find((c) => fs.pathExistsSync(c));
+      const abs = [path.resolve(path.dirname(path.join(this.sourceDir, fromRel)), srcAttr), path.join(this.assetRoot, srcAttr), path.join(this.sourceDir, srcAttr), path.join(this.assetRoot, srcAttr.replace(/^(\.{1,2}\/)+/, ''))].find((c) => { try { return fs.statSync(c).isFile() && this.inTree(c); } catch { return false; } });
       if (!abs) {
         warnings.push({ severity: 'error', code: 'code-src-missing', message: `<Code src="${srcAttr}"> file was not found.`, action: 'Left a placeholder code block.' });
         return { text: `\`\`\`text\n// ${srcAttr} (file not found during import)\n\`\`\``, warnings };

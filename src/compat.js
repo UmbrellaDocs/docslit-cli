@@ -6,6 +6,29 @@ import { detectFormat, runImport } from './import.js';
 export const COMPAT_SUBDIR = path.join('node_modules', '.cache', 'docslit', 'mintlify');
 
 /**
+ * The cache folder is deleted and rewritten, so refuse to use it when any part of the path
+ * below the project is a symlink (a cloned repo could commit `node_modules` as a link to
+ * somewhere else) or when it resolves outside the project.
+ */
+export async function assertSafeCacheDir(cwd, dir) {
+  const rel = path.relative(cwd, dir);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`Cache folder ${dir} is outside the project.`);
+  let cur = cwd;
+  for (const part of rel.split(path.sep)) {
+    cur = path.join(cur, part);
+    let st;
+    try { st = await fs.lstat(cur); } catch { break; } // the rest does not exist yet
+    if (st.isSymbolicLink()) throw new Error(`Refusing to use ${path.relative(cwd, cur)}: it is a symbolic link.`);
+    if (!st.isDirectory()) throw new Error(`Refusing to use ${path.relative(cwd, cur)}: it is not a folder.`);
+  }
+  const realCwd = await fs.realpath(cwd);
+  let existing = dir;
+  while (!(await fs.pathExists(existing))) existing = path.dirname(existing);
+  const realRel = path.relative(realCwd, await fs.realpath(existing));
+  if (realRel.startsWith('..') || path.isAbsolute(realRel)) throw new Error(`Cache folder ${dir} resolves outside the project.`);
+}
+
+/**
  * Mintlify compatibility mode: when cwd is an unmodified Mintlify repo (no docslit.json),
  * convert it with the importer into a cache dir and return that project.
  * Returns null when compatibility mode does not apply.
@@ -16,6 +39,7 @@ export async function prepareCompatProject(cwd, { log = console.log } = {}) {
   if (det.format !== 'mintlify') return null;
   const dir = path.join(cwd, COMPAT_SUBDIR);
   try {
+    await assertSafeCacheDir(cwd, dir);
     await fs.remove(dir);
     const report = await convertInto(cwd, dir);
     const s = report.summary || {};
@@ -94,6 +118,8 @@ export async function watchCompatProject(compat, { log = console.log, debounceMs
     if (running) { again = true; return; }
     running = true;
     try {
+      await assertSafeCacheDir(cwd, tmp);
+      await assertSafeCacheDir(cwd, compat.dir);
       await fs.remove(tmp);
       await convertInto(cwd, tmp);
       const r = await syncDir(tmp, compat.dir);

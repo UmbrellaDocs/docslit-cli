@@ -244,7 +244,7 @@ export async function runImport(options) {
     for (const [srcRel, name] of pending) {
       doneSnippets.add(srcRel);
       const abs = path.join(root, srcRel);
-      if (!(await fs.pathExists(abs))) { imp.report('error', 'snippet-missing', `Snippet "${srcRel}" was not found in the source project.`, { action: 'No reusable written.', fix: 'Add the snippet at docs/_reusables/' + name }); continue; }
+      if (!(await fs.pathExists(abs)) || !imp.inTree(abs)) { imp.report('error', 'snippet-missing', `Snippet "${srcRel}" was not found in the source project.`, { action: 'No reusable written.', fix: 'Add the snippet at docs/_reusables/' + name }); continue; }
       const res = await imp.convertFile(srcRel, { isSnippet: true });
       imp.outFiles.set(`docs/_reusables/${name}`, res.body.endsWith('\n') ? res.body : res.body + '\n');
       imp.stats.snippets++;
