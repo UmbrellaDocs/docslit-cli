@@ -370,7 +370,8 @@ export async function renderPage({ config: baseConfig, siteTheme = null, id, met
   const announcementChrome = await buildAnnouncementChrome({ config, versionConfig, currentVersion });
   const resolvedTheme = siteTheme ?? resolveSiteThemeSync(config);
   const htmlTag = buildHtmlTag(resolvedTheme, currentLocale, '/' + id);
-  const agentDirective = buildAgentDirectiveHtml(config, currentVersion, llmsEnabled);
+  // Non-default locales have their own llms.txt under /<locale>/ (versions and i18n don't combine).
+  const agentDirective = buildAgentDirectiveHtml(config, currentVersion || (currentLocale !== i18n.defaultLocale ? currentLocale : null), llmsEnabled);
   const siteUrl = (config.url || '').replace(/\/$/, '');
   const header = pageHeaderHtml(config, id, meta);
   const metaBarHtml = header.after + injectPageMeta(config, meta, id, pdfManifest, assetPrefix, siteUrl, hrefPrefix);

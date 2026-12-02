@@ -2095,9 +2095,11 @@ async function buildLocalePages({ config, cwd, outDir, locale, i18n, siteTheme, 
     const destMd = path.join(localeOutDir, `${id}.md`);
     // Translated pages use i18n/<locale>/docs/<id>.agent.md; untranslated fallbacks use the default docs/<id>.agent.md.
     const agentBody = await readAgentRendition(untranslated ? defaultDocsDir : docsDir, id);
-    await writePageMarkdown(destMd, preprocessedMarkdown, config, id, null, buildOptions.llmsTxt, incremental,
+    // The locale's own llms.txt and .md files live under /<locale>/, like a version folder.
+    const outputMarkdown = await writePageMarkdown(destMd, preprocessedMarkdown, config, id, locale, buildOptions.llmsTxt, incremental,
       await buildAgentFrontmatter({ config, id, meta, locale, untranslated, sourcePath: path.relative(cwd, sourcePath), cwd, cache: mdDateCache }),
-      agentBody);
+      agentBody, localePagesData[id]);
+    if (localePagesData[id]) localePagesData[id].outputMarkdown = outputMarkdown;
     outputTracker.add(destMd);
     if (!untranslated) built++;
   }
@@ -2105,6 +2107,13 @@ async function buildLocalePages({ config, cwd, outDir, locale, i18n, siteTheme, 
   const publishedIds = Object.keys(localePagesData);
   if (publishedIds.length) {
     await writeRootIndexStub({ dir: localeOutDir, firstId: firstVisibleId(localeConfig, localePagesData), urlPrefix: localeUrlPrefix(locale, i18n.defaultLocale, basePath), config, outputTracker, pageIds: Object.keys(localePagesData) });
+  }
+
+  // Per-locale llms.txt, llms-full.txt, sitemap.md and search-index.json: the client loads
+  // search from the locale folder, and agents get the translated index.
+  if (buildOptions.llmsTxt || buildOptions.searchIndex) {
+    const llmsFiles = await generateLlmsTxt({ config: localeConfig, pagesData: localePagesData, outDir: localeOutDir, version: locale, buildOptions });
+    for (const file of llmsFiles) outputTracker.add(file);
   }
 
   if (pagesUseMath(localePagesData)) await writeKatexAssets(localeOutDir);
