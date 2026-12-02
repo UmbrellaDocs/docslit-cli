@@ -4,15 +4,37 @@ All notable changes to docslit are listed here. Newest versions are at the top.
 
 ---
 
-## 0.2.3 (unreleased)
+## 0.3.0 (2026-12-02)
+
+### Security
+
+- **Imports stay inside the source project.** Image, logo, favicon, code and snippet references that resolve outside the source tree or asset root, including through symlinks, are no longer copied into the imported site. Mintlify compatibility mode also refuses a cache path that passes through a symlink or resolves outside the project.
 
 ### What's new
 
+- **Use Mintlify projects without a permanent import.** In a folder with `docs.json` or `mint.json` and no `docslit.json`, `docslit dev` and `docslit build` convert the project into a local cache and run it from there; build output still goes to the project's `dist/`. Dev watches the source and reconverts on changes, keeping the last good version if conversion fails. Use `--no-compat` to disable this mode, or `docslit import` for a permanent conversion.
+- **Start with just Markdown.** A `docs/` folder works without `docslit.json`: the sidebar is generated automatically and the site name comes from the folder. Page titles fall back to the first H1, then the filename.
+- **Accessibility checks.** `docslit check a11y` runs axe-core in Playwright's Chromium against a built site, including component shadow DOM, in light and dark themes. Choose WCAG level, pages, theme, output format (`text`, `json` or `github`) and failure severity with command options. Playwright and axe-core are optional peer dependencies.
+- **Agent-specific pages and skills.** `docs/<id>.agent.md` replaces the page body in Markdown copies and `llms-full.txt` while leaving HTML and search unchanged. Publish `skills/<name>/SKILL.md` under `/.well-known/agent-skills/`, with discovery links and digests; `agents.skills: false` opts out. Validation reports orphaned agent pages and invalid skills.
+- **More agent discovery controls.** Optional `agents.contentSignals` adds content signals to robots and response headers; `agents.markdownFrontmatter` adds metadata to Markdown copies. Builds also generate `sitemap.md` and `changes.md`, advertise Markdown and `llms.txt` through discovery links, and mark Markdown copies `noindex`. Agent URLs now include `basePath`.
+- **Agent indexes for large sites.** `agents.llms` controls the size of `llms.txt` and `llms-full.txt`: large indexes split into section sub-indexes, and full text truncates at a page boundary with a warning. Sites with tabs also get tab-specific indexes; `docslit mcp` follows the sub-indexes.
+- **More ways to use docs with agents.** The MCP reader and generated server add code-example and navigation tools plus documentation prompts; the reader also exposes `docs://page/` resources. Experimental `agents.webmcp` registers browser search and page tools when enabled. The page action menu can offer Claude Code, Codex, Cursor and VS Code MCP links.
+- **Redirect patterns.** Redirects support named parameters and wildcards, as well as temporary redirects with `permanent: false`; Mintlify and Fern imports retain wildcard redirects. Validation reports invalid rules and missing targets.
+- **Changelog filters and feeds.** Entries get stable anchors, tagged changelogs get an automatic filter when they have at least two tags, and each changelog page gets an RSS feed with one item per entry.
+- **Branding and SEO.** Logo and favicon files are detected automatically; a site-name monogram is generated when no favicon is available. `seo.titleTemplate` and `seo.organization` add title and publisher controls, translated pages get appropriate hreflang links, and `issueUrl` adds a prefilled "Report an issue" link. The first content image loads eagerly unless its loading behavior is specified.
+- **Analytics and styling.** Analytics presets now include Clarity, Hotjar, Segment, Mixpanel and Amplitude. Custom CSS can use Mintlify-style layout and component hooks, with `::part()` support for component internals; `cssHooks: false` disables hook translation. Static pages expose `html[data-current-path]`, updated on navigation.
 - **Faster pages for visitors.** Lighthouse performance on imported sites is now 95–100, with total blocking time (the metric that held scores down) at 0–40 ms instead of about 500 ms on Material for MkDocs pages:
   - Pages load a small core module (`docslit-core.js`, about 5 KB gzipped). It imports only the component families the page uses (`docslit-c-<family>.js`, preloaded with `<link rel="modulepreload">`), including for content added by client-side navigation. Per-page component JavaScript drops from 43 KB to about 5–25 KB gzipped. `docslit.js` is still written with every component, for anything that loads it directly.
   - Block components (code blocks, callouts, tabs, accordions, steps, cards, fields and more) render when they come within one screen of the viewport. Until then they show their pre-upgrade layout, which now applies while they wait as well. Deep links, table-of-contents jumps and printing render what they need first.
   - The search index is built when a reader heads for search (hover, focus or tap on the search box, or the shortcut), in slices that yield to the page, instead of on every page load.
   - Fewer layout shifts: the announcement bar is measured before the first paint, tables are wrapped in their scroll container at build time (bare tables widened pages on phones), tiles reserve their height before they render, and the Google Fonts stylesheet no longer blocks rendering.
+
+### Bug fixes
+
+- Translated sites now have their own search index and agent indexes, and locale landing pages consistently follow sidebar order.
+- `docslit deploy --vercel` writes agent discovery headers to the project-root `vercel.json`, where Vercel can use them.
+- Improved component contrast, tree and table semantics, and API playground labels. Accessibility checks render deferred components and freeze shadow DOM transitions before measuring.
+- A page named `index` no longer gets replaced by a redirect to itself. Changelog filters have proper spacing, and nonnumeric version labels no longer get a `v` prefix.
 
 ## 0.2.2 (2026-11-24)
 
