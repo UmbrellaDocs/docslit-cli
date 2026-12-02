@@ -60,6 +60,18 @@ node ../bin/docslit.js dev
 The CLI entry point is [bin/docslit.js](bin/docslit.js). Commands live in
 [src/](src/), and the built-in web components are in [src/components/](src/components/).
 
+## Dependencies
+
+DocsLit keeps its runtime dependencies few, to limit what a compromised package
+could reach. Before adding one, check whether Node.js built-ins or a small module
+in `src/` can do the job.
+
+- Add runtime dependencies at an exact version (`npm install --save-exact`).
+- Commit the updated `package-lock.json`.
+- `npm pack` and `npm publish` generate `npm-shrinkwrap.json` from the lockfile,
+  with dev-only packages removed, so users install the versions you tested. Don't
+  commit it: `postpack` deletes it, and `.gitignore` excludes it.
+
 ## Pull requests
 
 Before opening a pull request:

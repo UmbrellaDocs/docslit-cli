@@ -273,3 +273,25 @@ describe('git via the git executable', () => {
     expect(await lastCommitTimes(os.tmpdir())).toBeNull();
   });
 });
+
+describe('published npm-shrinkwrap.json', () => {
+  it('contains every production package from package-lock.json and no dev-only ones', async () => {
+    const { productionShrinkwrap } = await import('../scripts/shrinkwrap.js');
+    const root = path.resolve(import.meta.dirname, '..');
+    const lock = JSON.parse(await readFile(path.join(root, 'package-lock.json'), 'utf8'));
+    const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+    const wrap = productionShrinkwrap(lock);
+    const entries = Object.entries(wrap.packages).filter(([k]) => k);
+    expect(entries.some(([, e]) => e.dev)).toBe(false);
+    expect(wrap.packages[''].devDependencies).toBeUndefined();
+    for (const name of [...Object.keys(pkg.dependencies), ...Object.keys(pkg.optionalDependencies || {})]) {
+      expect(wrap.packages[`node_modules/${name}`]?.version, name).toBe(pkg.dependencies?.[name] ?? pkg.optionalDependencies[name]);
+    }
+    for (const name of Object.keys(pkg.devDependencies)) {
+      expect(wrap.packages[`node_modules/${name}`], name).toBeUndefined();
+    }
+    const prodInLock = Object.entries(lock.packages).filter(([k, e]) => k && !e.dev).length;
+    expect(entries).toHaveLength(prodInLock);
+    expect(pkg.files).toContain('npm-shrinkwrap.json');
+  });
+});

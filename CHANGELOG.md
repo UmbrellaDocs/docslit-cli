@@ -8,11 +8,13 @@ All notable changes to docslit are listed here. Newest versions are at the top.
 
 ### Security
 
-- **Fewer third-party packages.** Installing docslit now pulls in 203 packages instead of 304. The dev server, live reload, file watching, file helpers, terminal colours and git access use Node.js built-ins and small modules in this repository instead of `express`, `ws`, `chokidar`, `fs-extra`, `picocolors` and `isomorphic-git`. FlexSearch is bundled into the package at publish time and is no longer installed. Direct dependencies are pinned to exact versions.
+- **Fewer third-party packages.** Installing docslit now pulls in 179 packages instead of 304. The dev server, live reload, file watching, file helpers, terminal colours, git access and OpenAPI overlays use Node.js built-ins and small modules in this repository instead of `express`, `ws`, `chokidar`, `fs-extra`, `picocolors`, `isomorphic-git` and `openapi-overlays-js`. FlexSearch is bundled into the package at publish time and is no longer installed.
+- **Locked dependency versions.** The published package includes an `npm-shrinkwrap.json`, so `npm install docslit` installs exactly the dependency versions that were tested, instead of the newest versions that match each range on the day. Direct dependencies are also pinned to exact versions. pnpm, Yarn and Bun ignore the shrinkwrap and still use the pinned direct versions.
 
 ### Changes
 
 - **Versioned docs and git dates use the `git` command.** Building versions from branches and reading last-modified dates from history now need `git` on the `PATH`. Without it, version branches are skipped and dates fall back to file modification times. Dates come from one `git log` pass, so large sites build faster, and they now work when the project is a subfolder of a repository.
+- **OpenAPI overlay targets follow RFC 9535 JSONPath.** `[-1]` selects the last item (it used to select nothing), and a filter such as `[?@.required]` matches when the field exists, even if it is `false` (it used to require a truthy value). An overlay action with an invalid target is reported and skipped instead of stopping the build.
 
 ### Bug fixes
 

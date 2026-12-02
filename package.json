@@ -19,6 +19,7 @@
     "skills",
     "LICENSE",
     "NOTICES",
+    "npm-shrinkwrap.json",
     "!src/**/*.test.js",
     "!src/**/*.test.ts",
     "!src/test-fixtures"
@@ -27,7 +28,8 @@
     "test": "vitest run",
     "preview": "node scripts/preview.js",
     "vendor": "node scripts/download-vendor.js",
-    "prepack": "node scripts/download-vendor.js",
+    "prepack": "node scripts/download-vendor.js && node scripts/shrinkwrap.js",
+    "postpack": "node scripts/shrinkwrap.js --clean",
     "skills": "node scripts/build-skills.js",
     "icons": "node scripts/build-icons.js",
     "benchmark": "node scripts/benchmark-build.js"
