@@ -213,6 +213,12 @@ function applyTheme(theme) {
 // It runs before the theme switch, so the switch applies instantly, and again after it,
 // for shadow roots that components created in between.
 const SETTLE = async () => {
+  // Render components DocsLit defers until they near the viewport, so axe sees what a
+  // reader sees, not the plain pre-upgrade placeholders.
+  if (typeof window.__docslitRenderAll === 'function') {
+    window.__docslitRenderAll();
+    await Promise.all([...document.querySelectorAll('*')].filter((e) => e.updateComplete).map((e) => e.updateComplete.catch(() => {})));
+  }
   const FREEZE = '*,*::before,*::after{transition:none!important;animation:none!important}';
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(FREEZE);

@@ -1365,11 +1365,12 @@ Badge/section that marks content as available for a version or role.
 - Body: markdown. Optional content the badge applies to.
 - Attributes:
   - `version` (string): Version the content applies to.
-  - `role` (string): Role the content applies to.
+  - `audience` (string): Audience or user role the content applies to, such as admin.
+  - `role` (string): Older name of audience; prefer audience (role is an ARIA attribute).
   - `show` (boolean): Reserved visibility flag.
 
 ```markdown
-<wc-visibility version="0.2" role="admin"></wc-visibility>
+<wc-visibility version="0.2" audience="admin"></wc-visibility>
 ```
 
 #### `wc-versions`

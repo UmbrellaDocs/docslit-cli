@@ -320,7 +320,7 @@ const _cbSharedStyles=css\`
   .has-diff .line.add::after,.has-diff .line.remove::after{position:absolute;left:calc(var(--cb-padx) * .4);top:0;text-indent:0;user-select:none;-webkit-user-select:none;font-weight:600}
   .has-diff .line.add::after{content:'+';color:var(--_add)}
   .has-diff .line.remove::after{content:'−';color:var(--_rem)}
-  .has-focus .line:not(.focus){opacity:var(--_dim);transition:opacity .2s}
+  .has-focus .line:not(.focus),.has-focus .line:not(.focus) span{color:var(--text3,#8f8f8f) !important;transition:color .2s}
   .wrap:hover .has-focus .line,.scroll:focus-within .has-focus .line{opacity:1}
   .dl-var{color:var(--_hov);font-weight:600;font-style:italic;border-bottom:1px dashed currentColor;cursor:pointer;border-radius:2px}
   .dl-var:hover,.dl-var:focus-visible{background:rgba(79,152,163,.2);outline:none}

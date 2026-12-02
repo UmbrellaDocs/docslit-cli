@@ -126,13 +126,13 @@ class WcButton extends LitElement {
     .outline:hover{background:var(--surface2,#1a1a1a)}
     .ghost{background:transparent;color:var(--text2,#a0a0a0)}
     .ghost:hover{color:var(--text,#f0f0f0);background:var(--surface2,#1a1a1a)}
-    .danger{background:color-mix(in srgb,var(--c) 15%,transparent);color:color-mix(in srgb,var(--c) 65%,var(--text,#f0f0f0));border-color:color-mix(in srgb,var(--c) 30%,transparent)}
+    .danger{background:color-mix(in srgb,var(--c) 15%,transparent);color:color-mix(in srgb,var(--c) 55%,var(--text,#f0f0f0));border-color:color-mix(in srgb,var(--c) 30%,transparent)}
     .danger:hover{background:color-mix(in srgb,var(--c) 25%,transparent)}
     .none{background:var(--surface2,#1a1a1a);color:var(--text,#f0f0f0);border-color:var(--border,#2a2a2a)}
     .none:hover{border-color:var(--border2,#3a3a3a)}
-    .outlined{background:transparent !important;color:color-mix(in srgb,var(--c) 65%,var(--text,#f0f0f0));border-color:var(--c)}
+    .outlined{background:transparent !important;color:color-mix(in srgb,var(--c) 55%,var(--text,#f0f0f0));border-color:var(--c)}
     .outlined:hover{background:color-mix(in srgb,var(--c) 12%,transparent) !important}
-    .minimal{background:color-mix(in srgb,var(--c) 10%,transparent) !important;color:color-mix(in srgb,var(--c) 65%,var(--text,#f0f0f0));border-color:transparent}
+    .minimal{background:color-mix(in srgb,var(--c) 10%,transparent) !important;color:color-mix(in srgb,var(--c) 55%,var(--text,#f0f0f0));border-color:transparent}
     .minimal:hover{background:color-mix(in srgb,var(--c) 20%,transparent) !important}
     .isactive{box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 40%,transparent)}
     .off{opacity:.5;cursor:not-allowed;pointer-events:none}

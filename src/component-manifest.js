@@ -1056,11 +1056,12 @@ Nested explanation text.
     'Badge/section that marks content as available for a version or role.',
     [
       attr('version', 'string', 'Version the content applies to.'),
-      attr('role', 'string', 'Role the content applies to.'),
+      attr('audience', 'string', 'Audience or user role the content applies to, such as admin.'),
+      attr('role', 'string', 'Older name of audience; prefer audience (role is an ARIA attribute).'),
       attr('show', 'boolean', 'Reserved visibility flag.'),
     ],
     'markdown', 'Optional content the badge applies to.',
-    `<wc-visibility version="0.2" role="admin"></wc-visibility>`),
+    `<wc-visibility version="0.2" audience="admin"></wc-visibility>`),
 
   def('wc-versions', 'utility',
     'Version switcher that shows one wc-version child at a time.',

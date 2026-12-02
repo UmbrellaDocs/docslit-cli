@@ -194,7 +194,7 @@ class WcTreeItem extends LitElement {
   _onKey(e){if(this._hasChildren()&&(e.key==='Enter'||e.key===' ')){e.preventDefault();this._toggle();}}
   render(){
     const hasKids=this._hasChildren();
-    return html\`<div class="row" style="\${hasKids?'':'cursor:default'}" tabindex=\${hasKids?0:-1} role=\${hasKids?'button':'treeitem'} aria-expanded=\${hasKids?this.open:nothing} @click=\${this._toggle} @keydown=\${this._onKey}>\${hasKids?html\`<span class="chevron \${this.open?'open':''}" aria-hidden="true">▶</span>\`:html\`<span class="chevron"></span>\`}\${this.icon?html\`<span class="icon" aria-hidden="true">\${this.icon}</span>\`:nothing}<span>\${this.label||this.title}</span></div>\${this.open?html\`<div class="children" role="group"><slot></slot></div>\`:nothing}\`;
+    return html\`<div class="row" style="\${hasKids?'':'cursor:default'}" tabindex=\${hasKids?0:nothing} role=\${hasKids?'button':nothing} aria-expanded=\${hasKids?this.open:nothing} @click=\${this._toggle} @keydown=\${this._onKey}>\${hasKids?html\`<span class="chevron \${this.open?'open':''}" aria-hidden="true">▶</span>\`:html\`<span class="chevron"></span>\`}\${this.icon?html\`<span class="icon" aria-hidden="true">\${this.icon}</span>\`:nothing}<span>\${this.label||this.title}</span></div>\${this.open?html\`<div class="children" role="group"><slot></slot></div>\`:nothing}\`;
   }
 }
 customElements.define('wc-tree-item',WcTreeItem);

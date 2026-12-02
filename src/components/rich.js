@@ -129,6 +129,9 @@ class WcWalkthroughStep extends LitElement {
     .c{flex:1;min-width:0;font-family:var(--font-sans,'Inter',sans-serif);font-size:14px;line-height:1.7;color:var(--text2,#a0a0a0)}
     .t{font-size:16px;font-weight:700;color:var(--text,#f0f0f0);line-height:1.4;margin:3px 0 4px}
     .d{margin:0 0 6px;color:var(--text3,#737373)}
+    :host([dimmed]) .t{color:var(--text2,#a0a0a0)}
+    :host([dimmed]) .c{color:var(--text3,#737373)}
+    :host([dimmed]) .mark{border-color:var(--border2,#3a3a3a);background:none;color:var(--text3,#737373)}
     ::slotted(:last-child){margin-bottom:0}
     @media(prefers-reduced-motion:reduce){:host{transition:none}}
   \`;
@@ -217,7 +220,7 @@ class WcWalkthrough extends LitElement {
     const r=this._resolved[i];const files=this._files();if(!r)return;
     this._file=r.file;
     const dimOn=this.dim!=='false';
-    this._resolved.forEach((x,j)=>{x.el.toggleAttribute('active',j===i);if(x.el.tagName==='WC-WALKTHROUGH-STEP'){const own=j===i||this._resolved.some((y,k)=>k===i&&y.el.closest('wc-walkthrough-step')===x.el);x.el.toggleAttribute('has-active',own);x.el.style.opacity=(dimOn&&!own&&!x.el.querySelector('[active]'))?'.45':'';}});
+    this._resolved.forEach((x,j)=>{x.el.toggleAttribute('active',j===i);if(x.el.tagName==='WC-WALKTHROUGH-STEP'){const own=j===i||this._resolved.some((y,k)=>k===i&&y.el.closest('wc-walkthrough-step')===x.el);x.el.toggleAttribute('has-active',own);x.el.toggleAttribute('dimmed',dimOn&&!own&&!x.el.querySelector('[active]'));}});
     files.forEach((f,fi)=>{f.hidden=fi!==r.file;});
     const f=files[r.file];if(!f)return;
     const lines=Array.from(f.querySelectorAll('.wl'));
