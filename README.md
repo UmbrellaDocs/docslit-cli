@@ -1,10 +1,19 @@
-# docslit
+# DocsLit
 
-The best open-source docs platform, built for AI agents, and the easiest place to move to from Mintlify or Fern.
+[![CI](https://github.com/UmbrellaDocs/docslit-cli/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UmbrellaDocs/docslit-cli/actions/workflows/test.yml)
+[![npm version](https://img.shields.io/npm/v/docslit)](https://www.npmjs.com/package/docslit)
+[![npm downloads](https://img.shields.io/npm/dm/docslit)](https://www.npmjs.com/package/docslit)
+[![License](https://img.shields.io/github/license/UmbrellaDocs/docslit-cli)](LICENSE)
 
-Write Markdown. Drop in web components. Self-host anywhere. Open source (Apache-2.0).
+## Docs for people. And for their agents.
 
-DocsLit gives AI agents accurate reference data and strict, machine-readable feedback, so they can write valid docs without guessing: discover components, write a page, check it as JSON, fix what the checks report. Published sites are easy for agents to read too: `llms.txt`, a Markdown file per page, content negotiation and an MCP server.
+DocsLit is a free, open-source docs platform. Write Markdown, drop in web components and ship plain static HTML anywhere. Your AI tools get an MCP server and a JSON-first CLI, so they can write pages without guessing.
+
+**No framework to maintain. No account needed. Self-host anywhere.**
+
+[Website](https://docslit.com) · [Documentation](https://docs.docslit.com) · [npm](https://www.npmjs.com/package/docslit) · [GitHub](https://github.com/UmbrellaDocs/docslit-cli)
+
+[![A DocsLit documentation site in the Peppermint theme](https://docslit.com/img/theme-peppermint-light-1200.webp)](https://docslit.com)
 
 ## Agent quick start
 
@@ -83,12 +92,12 @@ Run `docslit --help` for every option, or `docslit <command> --help` for one com
 
 `docslit build` writes `llms.txt`, `llms-full.txt`, a `.md` file for every page, `.well-known/agent.json`, `search-index.json` and a standalone `mcp-server.js` (version-aware on versioned sites). Sites on DocsLit Cloud also get a hosted MCP endpoint at `/mcp` and `Accept: text/markdown` negotiation.
 
-## What's new in 0.2.1
+## What's new in 0.3.0
 
-- Import MkDocs, Material for MkDocs and Zensical projects, including configuration, navigation, components, code annotations, icons, blog pages, Jinja includes and migration notes.
-- Generate Python API reference pages from Griffe data without running Python during builds.
-- Build and validate large documentation sites faster with incremental caching, bounded parsing and chunked validation.
-- Generate smaller Open Graph images in a worker pool, with OG images now opt-in.
+- **Start with just Markdown.** A `docs/` folder works without a config file, with an automatically generated sidebar and page titles.
+- **Use Mintlify projects without a permanent import.** Run `docslit dev` or `docslit build` directly in a compatible project, or import it for a permanent conversion.
+- **More for agents.** Add agent-specific page content and skills, tune `llms.txt` output, and use the expanded MCP tools.
+- **Faster pages and accessibility checks.** Components load on demand, search indexes build when needed, and `docslit check a11y` checks a built site with axe-core.
 
 ## Themes
 
