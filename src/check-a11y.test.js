@@ -170,7 +170,7 @@ describe('runA11yCheck (fake playwright)', () => {
     expect(visited[0]).toMatch(/\/docs\/guide\/$/);
     expect(scripts).toBe(4);
     expect(themesSet).toEqual(['light', 'dark', 'light', 'dark', 'light', 'dark', 'light', 'dark']);
-    expect(settled).toBe(8);
+    expect(settled).toBe(16); // before and after each theme switch
     expect(res.summary.violations).toBe(16);
     expect(res.ok).toBe(false);
     const ok = await runA11yCheck({ outDir: root, options: { failOn: 'critical', theme: 'dark', pages: ['intro'] }, deps: { playwright, axeSource: 'x' } });

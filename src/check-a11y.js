@@ -207,15 +207,27 @@ function applyTheme(theme) {
 }
 
 // Theme switches and page entrances animate; measuring mid-transition reports false
-// contrast failures. Freeze them and wait for web fonts before each run.
+// contrast failures (colors between the light and dark values). Freeze transitions and
+// animations in the document AND in every shadow root (document styles don't reach shadow
+// DOM, where component transitions live), finish any that are running, and wait for fonts.
+// It runs before the theme switch, so the switch applies instantly, and again after it,
+// for shadow roots that components created in between.
 const SETTLE = async () => {
-  if (!document.getElementById('docslit-a11y-settle')) {
-    const st = document.createElement('style');
-    st.id = 'docslit-a11y-settle';
-    st.textContent = '*,*::before,*::after{transition:none!important;animation:none!important}';
-    document.head.appendChild(st);
+  const FREEZE = '*,*::before,*::after{transition:none!important;animation:none!important}';
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(FREEZE);
+  const roots = [document];
+  for (let i = 0; i < roots.length; i++) {
+    for (const el of roots[i].querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
   }
-  for (const a of document.getAnimations({ subtree: true })) { try { a.finish(); } catch { /* infinite */ } }
+  for (const root of roots) {
+    if (root.__dlA11yFrozen) continue;
+    root.__dlA11yFrozen = true;
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+  }
+  for (const root of roots) {
+    for (const a of root.getAnimations ? root.getAnimations() : []) { try { a.finish(); } catch { /* infinite */ } }
+  }
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 };
@@ -278,6 +290,7 @@ export async function runA11yCheck({ outDir, config = {}, options = {}, deps = {
       await page.addScriptTag({ content: axeSource });
       const entry = { id: p.id, file: p.file, themes: [] };
       for (const t of themes) {
+        await page.evaluate(SETTLE);
         await page.evaluate(applyTheme, t);
         await page.evaluate(SETTLE);
         const axeResult = await page.evaluate(RUN_AXE, tags);
