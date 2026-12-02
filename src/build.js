@@ -4,6 +4,7 @@ import { prefillHighlights } from './highlight-prefill.js';
 import { writeObjectsInv } from './api-python/site.js';
 import fs from 'node:fs/promises';
 import { buildLlmsFiles, getLlmsLimits, FULL_TRUNCATED_MARKER } from './llms-index.js';
+import { translateCssHooks } from './css-hooks.js';
 import { pathExists, ensureDir, emptyDir, writeFileIfChanged, copyFileIfChanged } from './fs-helpers.js';
 import pc from 'picocolors';
 import { fileURLToPath } from 'url';
@@ -364,8 +365,10 @@ export async function build({
     const cssFile = path.resolve(cwd, config.css);
     if (await pathExists(cssFile)) {
       await ensureDir(path.dirname(path.join(outDir, _assetDest(config.css))));
-      await copyFileIfChanged(cssFile, path.join(outDir, _assetDest(config.css)), buildOptions.incremental);
-      outputTracker.protect(path.join(outDir, _assetDest(config.css)));
+      const cssDest = path.join(outDir, _assetDest(config.css));
+      if (config.cssHooks === false) await copyFileIfChanged(cssFile, cssDest, buildOptions.incremental);
+      else await writeFileIfChanged(cssDest, translateCssHooks(await fs.readFile(cssFile, 'utf8')), buildOptions.incremental);
+      outputTracker.protect(cssDest);
       console.log(`  ${pc.green('✓')} Copied custom CSS ${config.css}`);
     }
   }

@@ -238,6 +238,11 @@
       "type": "string",
       "description": "Path (relative to the project root) of a custom stylesheet copied to the build output and linked after the theme CSS."
     },
+    "cssHooks": {
+      "type": "boolean",
+      "default": true,
+      "description": "Translate Mintlify-style CSS hooks in the custom stylesheet (for example #sidebar, #navbar, .toc) to match DocsLit's markup. Only selectors are rewritten. Set false to copy the stylesheet unchanged."
+    },
     "favicon": {
       "type": "string",
       "description": "Path to a favicon file in the project, or an http(s) URL. When omitted, favicon.svg, favicon.ico or favicon.png is looked up at the project root, then in docs/assets, assets, public and images. If none is found, a generated monogram favicon (first letter of the site name) is used."
@@ -325,9 +330,14 @@
             "fathom",
             "ga4",
             "google",
-            "posthog"
+            "posthog",
+            "clarity",
+            "hotjar",
+            "segment",
+            "mixpanel",
+            "amplitude"
           ],
-          "description": "Analytics provider. \"google\" is an alias of \"ga4\"."
+          "description": "Analytics provider. \"google\" is an alias of \"ga4\". Segment, Mixpanel and Amplitude record a page view on every client-side navigation; Clarity and Hotjar track history changes themselves."
         },
         "domain": {
           "type": "string",
@@ -335,7 +345,7 @@
         },
         "siteId": {
           "type": "string",
-          "description": "Provider site id (fathom site id; plausible domain fallback; ga4 measurement id fallback; posthog key fallback)."
+          "description": "Provider site id (fathom site id; plausible domain fallback; fallback for the ga4 measurement id, posthog/amplitude key, clarity project id, hotjar numeric site id, segment write key and mixpanel token)."
         },
         "src": {
           "type": "string",
@@ -347,7 +357,28 @@
         },
         "apiKey": {
           "type": "string",
-          "description": "PostHog project API key."
+          "description": "PostHog project API key, or Amplitude API key."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Microsoft Clarity project ID."
+        },
+        "writeKey": {
+          "type": "string",
+          "description": "Segment source write key."
+        },
+        "token": {
+          "type": "string",
+          "description": "Mixpanel project token."
+        },
+        "apiHost": {
+          "type": "string",
+          "description": "Mixpanel API host, for example https://api-eu.mixpanel.com for EU data residency. Passed as api_host."
+        },
+        "serverZone": {
+          "type": "string",
+          "enum": ["US", "EU"],
+          "description": "Amplitude data residency zone. Defaults to US."
         },
         "host": {
           "type": "string",

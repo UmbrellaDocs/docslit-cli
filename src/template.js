@@ -590,7 +590,7 @@ async function buildAnnouncementChrome({ config, versionConfig, currentVersion, 
   // first paint already has the right offset instead of the deferred runtime
   // pushing the whole page down later (a large layout shift).
   const measure = `<script>(function(){var d=document.documentElement,e=document.getElementById('announcement-banner');if(e&&!d.classList.contains('announcement-dismissed'))d.style.setProperty('--announcement-h',e.offsetHeight+'px');})();</script>`;
-  const html = `<div class="announcement-banner announcement-${type}" id="announcement-banner" role="region" aria-label="Announcement"><div class="announcement-inner">${messageHtml}</div>${dismissBtn}</div>${measure}`;
+  const html = `<div class="announcement-banner announcement-${type}" id="announcement-banner" data-layout-item="banner" role="region" aria-label="Announcement"><div class="announcement-inner">${messageHtml}</div>${dismissBtn}</div>${measure}`;
   const hashScript = `<script>window.__DOCSLIT_ANNOUNCEMENT_HASH__=${JSON.stringify(hash)};</script>`;
 
   return { head, html, hashScript };
@@ -666,7 +666,7 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   const searchClick = offline ? '' : ' onclick="openSearch()"';
   const themeClick = offline ? '' : ' onclick="toggleTheme()"';
   return `<a class="skip-link" href="#docs-content">Skip to content</a>
-<nav class="nav">
+<nav class="nav" data-layout-item="topbar">
   <div class="nav-left">
     <button class="nav-menu-btn" id="nav-menu-btn" aria-label="Open navigation" aria-expanded="false">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
@@ -679,7 +679,7 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   <div class="nav-links">
     ${modeLinksHtml}
     ${navbarLinks}
-    ${searchEnabled ? `<button class="search-trigger"${searchClick} id="search-trigger" title="Search (⌘K)">
+    ${searchEnabled ? `<button class="search-trigger" data-layout-item="search-entry"${searchClick} id="search-trigger" title="Search (⌘K)">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
       <span class="search-trigger-text">Search…</span>
       <span class="search-trigger-kbd"><kbd>⌘</kbd><kbd>K</kbd></span>
@@ -689,7 +689,7 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
     <button class="a11y-btn" id="a11y-btn"${offline ? '' : ' onclick="toggleA11yPanel()"'} aria-label="Accessibility settings">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4" r="2"/><path d="M4 8l4.5 1.5M19.5 8L15 9.5"/><path d="M8.5 9.5L12 12l3.5-2.5"/><path d="M12 12v4"/><path d="M9 20l3-4 3 4"/></svg>
     </button>
-    <button class="theme-btn" id="theme-btn"${themeClick} aria-label="Toggle theme"></button>
+    <button class="theme-btn" id="theme-btn" data-component-name="theme-toggle"${themeClick} aria-label="Toggle theme"></button>
     ${navbarCta}
   </div>
 </nav>
@@ -767,7 +767,7 @@ function buildMainLayoutHtml(sidebarHtml, siteTitle, contentHtml, breadcrumbText
   const clearClick = offline ? '' : ' onclick="_clearSidebarFilter()"';
   return `<div class="docs-page"${pageAttrs ? ` ${pageAttrs}` : ''}>
   <div class="docs-layout">
-    <aside class="docs-sidebar" id="docs-sidebar">
+    <aside class="docs-sidebar" id="docs-sidebar" data-layout-item="sidebar">
       ${sidebarTabsHtml}${mobileExtras}
       <div class="sidebar-filter-wrap">
         <svg class="sidebar-filter-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
@@ -786,10 +786,10 @@ function buildMainLayoutHtml(sidebarHtml, siteTitle, contentHtml, breadcrumbText
         <div class="docs-breadcrumb">${siteTitle} › <span id="docs-breadcrumb-current">${breadcrumbText}</span></div>
       </div>
       <div class="docs-main">
-        <main class="docs-content" id="docs-content" role="main"${contentAttrs}>
+        <main class="docs-content" id="docs-content" role="main" data-layout-item="content"${contentAttrs}>
           ${contentHtml}
         </main>
-        <div class="docs-toc" id="docs-toc"></div>${examplesPanel}
+        <div class="docs-toc" id="docs-toc" data-layout-item="toc"></div>${examplesPanel}
       </div>
     </div>
   </div>
@@ -1376,7 +1376,7 @@ function _buildPrevNext(id) {
     h += '</div>';
   }
   if (!prev && !next) return h;
-  h += '<nav class="page-nav">';
+  h += '<nav class="page-nav" data-layout-item="pagination">';
   if (prev) {
     const pid = _escHtml(prev.dataset.page);
     const phref = _escHtml(_OFFLINE ? '#' + prev.dataset.page : _docsBase() + prev.dataset.page);
@@ -2052,6 +2052,8 @@ async function loadPage(id, el) {
     buildToc(content);
     content.insertAdjacentHTML('beforeend', _buildPrevNext(id));
     _placeApiExamples(content, isApi);
+    if (window.__DOCSLIT_NAVIGATED__) document.dispatchEvent(new CustomEvent('docslit:navigate', { detail: { page: id, path: location.pathname } }));
+    window.__DOCSLIT_NAVIGATED__ = true;
   } catch(e) {
     _show404(id);
   }
@@ -2133,6 +2135,8 @@ async function loadPage(id, el) {
   buildToc(content);
   content.insertAdjacentHTML('beforeend', _buildPrevNext(id));
   _placeApiExamples(content, isApi);
+  if (window.__DOCSLIT_NAVIGATED__) document.dispatchEvent(new CustomEvent('docslit:navigate', { detail: { page: id, path: location.pathname } }));
+  window.__DOCSLIT_NAVIGATED__ = true;
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -2150,6 +2154,7 @@ window.addEventListener('DOMContentLoaded', () => {
     content.insertAdjacentHTML('beforeend', _buildPrevNext(preRenderedId));
     var isApi = preRenderedId.startsWith('api/') || document.body.classList.contains('api-layout');
     _placeApiExamples(content, isApi);
+    window.__DOCSLIT_NAVIGATED__ = true;
     // keep the #fragment (dropping it cancelled the browser's jump to the anchor) and scroll once decorated
     history.replaceState({page: preRenderedId}, '', location.pathname + location.hash);
     _scrollToHash();
@@ -2235,6 +2240,8 @@ async function loadPage(id, el) {
   buildToc(content);
   content.insertAdjacentHTML('beforeend', _buildPrevNext(id));
   _placeApiExamples(content, isApi);
+  if (window.__DOCSLIT_NAVIGATED__) document.dispatchEvent(new CustomEvent('docslit:navigate', { detail: { page: id, path: location.pathname } }));
+  window.__DOCSLIT_NAVIGATED__ = true;
 }
 
 window.addEventListener('DOMContentLoaded', () => {

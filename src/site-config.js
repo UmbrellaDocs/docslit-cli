@@ -40,7 +40,7 @@ export function buildAnalyticsSnippet(analytics) {
     const id = analytics.measurementId || analytics.siteId;
     if (!id) return '';
     return `<script async src="https://www.googletagmanager.com/gtag/js?id=${escAttr(id)}"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config',${JSON.stringify(id)});</script>`;
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config',${jsLit(id)});</script>`;
   }
   if (provider === 'posthog') {
     const key = analytics.apiKey || analytics.siteId;
@@ -48,7 +48,51 @@ export function buildAnalyticsSnippet(analytics) {
     if (!key) return '';
     return `<script>
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property get_session_property createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
-posthog.init(${JSON.stringify(key)},{api_host:${JSON.stringify(host)}});
+posthog.init(${jsLit(key)},{api_host:${jsLit(host)}});
+</script>`;
+  }
+  if (provider === 'clarity') {
+    const id = analytics.projectId || analytics.siteId;
+    if (!id) return '';
+    return `<script>
+(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script",${jsLit(String(id))});
+</script>`;
+  }
+  if (provider === 'hotjar') {
+    const id = String(analytics.siteId ?? analytics.hjid ?? '').trim();
+    if (!/^\d+$/.test(id)) return '';
+    return `<script>
+(function(h,o,t,j,a,r){h.hj=h.hj||function(){(h.hj.q=h.hj.q||[]).push(arguments)};h._hjSettings={hjid:${id},hjsv:6};a=o.getElementsByTagName('head')[0];r=o.createElement('script');r.async=1;r.src=t+h._hjSettings.hjid+j+h._hjSettings.hjsv;a.appendChild(r);})(window,document,'https://static.hotjar.com/c/hotjar-','.js?sv=');
+</script>`;
+  }
+  if (provider === 'segment') {
+    const key = analytics.writeKey || analytics.siteId;
+    if (!key) return '';
+    const k = jsLit(String(key));
+    return `<script>
+!function(){var i="analytics",analytics=window[i]=window[i]||[];if(!analytics.initialize)if(analytics.invoked)window.console&&console.error&&console.error("Segment snippet included twice.");else{analytics.invoked=!0;analytics.methods=["trackSubmit","trackClick","trackLink","trackForm","pageview","identify","reset","group","track","ready","alias","debug","page","screen","once","off","on","addSourceMiddleware","addIntegrationMiddleware","setAnonymousId","addDestinationMiddleware","register"];analytics.factory=function(e){return function(){if(window[i].initialized)return window[i][e].apply(window[i],arguments);var n=Array.prototype.slice.call(arguments);if(["track","screen","alias","group","page","identify"].indexOf(e)>-1){var c=document.querySelector("link[rel='canonical']");n.push({__t:"bpc",c:c&&c.getAttribute("href")||void 0,p:location.pathname,u:location.href,s:location.search,t:document.title,r:document.referrer})}n.unshift(e);analytics.push(n);return analytics}};for(var n=0;n<analytics.methods.length;n++){var key=analytics.methods[n];analytics[key]=analytics.factory(key)}analytics.load=function(key,n){var t=document.createElement("script");t.type="text/javascript";t.async=!0;t.setAttribute("data-global-segment-analytics-key",i);t.src="https://cdn.segment.com/analytics.js/v1/"+encodeURIComponent(key)+"/analytics.min.js";var r=document.getElementsByTagName("script")[0];r.parentNode.insertBefore(t,r);analytics._loadOptions=n};analytics._writeKey=${k};analytics.SNIPPET_VERSION="5.2.0";analytics.load(${k});analytics.page();}}();
+document.addEventListener('docslit:navigate',function(){window.analytics&&window.analytics.page();});
+</script>`;
+  }
+  if (provider === 'mixpanel') {
+    const token = analytics.token || analytics.siteId;
+    if (!token) return '';
+    const opts = { track_pageview: 'url-with-path' };
+    if (analytics.apiHost) opts.api_host = String(analytics.apiHost);
+    return `<script>
+(function(f,b){if(!b.__SV){var e,g,i,h;window.mixpanel=b;b._i=[];b.init=function(e,f,c){function g(a,d){var b=d.split(".");2==b.length&&(a=a[b[0]],d=b[1]);a[d]=function(){a.push([d].concat(Array.prototype.slice.call(arguments,0)))}}var a=b;"undefined"!==typeof c?a=b[c]=[]:c="mixpanel";a.people=a.people||[];a.toString=function(a){var d="mixpanel";"mixpanel"!==c&&(d+="."+c);a||(d+=" (stub)");return d};a.people.toString=function(){return a.toString(1)+".people (stub)"};i="disable time_event track track_pageview track_links track_forms track_with_groups add_group set_group remove_group register register_once alias unregister identify name_tag set_config reset opt_in_tracking opt_out_tracking has_opted_in_tracking has_opted_out_tracking clear_opt_in_out_tracking start_batch_senders people.set people.set_once people.unset people.increment people.append people.union people.track_charge people.clear_charges people.delete_user people.remove".split(" ");for(h=0;h<i.length;h++)g(a,i[h]);var j="set set_once union unset remove delete".split(" ");a.get_group=function(){function b(c){d[c]=function(){call2_args=arguments;call2=[c].concat(Array.prototype.slice.call(call2_args,0));a.push([e,call2])}}for(var d={},e=["get_group"].concat(Array.prototype.slice.call(arguments,0)),c=0;c<j.length;c++)b(j[c]);return d};b._i.push([e,f,c])};b.__SV=1.2;e=f.createElement("script");e.type="text/javascript";e.async=!0;e.src="https://cdn.mxpnl.com/libs/mixpanel-2-latest.min.js";g=f.getElementsByTagName("script")[0];g.parentNode.insertBefore(e,g)}})(document,window.mixpanel||[]);
+mixpanel.init(${jsLit(String(token))},${jsLit(opts)});
+</script>`;
+  }
+  if (provider === 'amplitude') {
+    const key = analytics.apiKey || analytics.siteId;
+    if (!key) return '';
+    const opts = { autocapture: { pageViews: { trackHistoryChanges: 'pathOnly' } } };
+    const zone = String(analytics.serverZone || '').toUpperCase();
+    if (zone === 'EU' || zone === 'US') opts.serverZone = zone;
+    return `<script src="https://cdn.amplitude.com/script/${escAttr(encodeURIComponent(String(key)))}.js"></script>
+<script>
+window.amplitude&&window.amplitude.init(${jsLit(String(key))},${jsLit(opts)});
 </script>`;
   }
   return '';
@@ -185,7 +229,7 @@ export function buildFooterHtml(footer, basePath = '') {
   const bottomRow = (linksHtml || copyright || socialsHtml)
     ? `<div class="site-footer-bottom">${linksHtml}${copyright}${socialsHtml}</div>`
     : '';
-  return `<footer class="site-footer"><div class="site-footer-inner">${columnsHtml}${bottomRow}</div></footer>`;
+  return `<footer class="site-footer" data-layout-item="footer"><div class="site-footer-inner">${columnsHtml}${bottomRow}</div></footer>`;
 }
 
 /** Document title from `seo.titleTemplate` (%s = page title, %site% = site name); default "<page> — <site>". */
@@ -278,6 +322,10 @@ export async function detectBrandAssets(cwd) {
 
 function escHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+/** JSON literal safe to inline in a <script>: no "</script>" or line-separator breakouts. */
+function jsLit(v) {
+  return JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }
 function escAttr(s) {
   return escHtml(s);

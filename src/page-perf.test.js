@@ -30,7 +30,7 @@ describe('announcement banner', () => {
     const html = await renderShell({ config, mode: 'dev', port: 3000 });
     const banner = html.indexOf('id="announcement-banner"');
     const measure = html.indexOf("setProperty('--announcement-h'", banner);
-    const nav = html.indexOf('<nav class="nav">');
+    const nav = html.indexOf('<nav class="nav"');
     expect(banner).toBeGreaterThan(-1);
     expect(measure).toBeGreaterThan(banner);
     expect(measure).toBeLessThan(nav);

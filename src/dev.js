@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { pathExists } from './fs-helpers.js';
+import { translateCssHooks } from './css-hooks.js';
 import { createServer } from 'http';
 import { WebSocketServer } from 'ws';
 import chokidar from 'chokidar';
@@ -417,6 +418,19 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
     if (config.favicon) return next();
     res.type('image/svg+xml').send(monogramSvg(config.name, monogramAccent(siteTheme)));
   });
+
+  // Custom stylesheet, with Mintlify-style CSS hooks translated like the build does
+  if (config.css) {
+    const cssRel = path.posix.normalize(String(config.css).replace(/\\/g, '/').replace(/^\/+/, ''));
+    const cssFile = path.resolve(cwd, cssRel);
+    app.get('/' + cssRel, async (req, res, next) => {
+      if (!cssFile.startsWith(cwd + path.sep)) return next();
+      try {
+        const text = await fs.readFile(cssFile, 'utf8');
+        res.type('text/css').send(config.cssHooks === false ? text : translateCssHooks(text));
+      } catch { next(); }
+    });
+  }
 
   // Serve custom user components
   app.use('/components', express.static(path.join(cwd, 'components')));
