@@ -89,10 +89,14 @@
     "node": ">=22.22.0"
   },
   "peerDependencies": {
-    "playwright": ">=1.65.1"
+    "playwright": ">=1.65.1",
+    "axe-core": ">=4.8.0"
   },
   "peerDependenciesMeta": {
     "playwright": {
+      "optional": true
+    },
+    "axe-core": {
       "optional": true
     }
   },

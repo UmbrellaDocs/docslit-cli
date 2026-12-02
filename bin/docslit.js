@@ -45,6 +45,15 @@ if (command === 'init') {
 } else if (command === 'new') {
   const { newPage } = await import('../src/new-page.js');
   await newPage(args.slice(1));
+} else if (command === 'check') {
+  if (args[1] === 'a11y') {
+    const { checkA11y } = await import('../src/check-a11y.js');
+    await checkA11y(args.slice(2));
+  } else {
+    console.error(`  Unknown check subcommand: ${args[1] || '(none)'}\n`);
+    console.log(renderCommandHelp('check'));
+    process.exit(1);
+  }
 } else if (command === 'deploy') {
   const { deploy } = await import('../src/deploy.js');
   await deploy(args.slice(1));

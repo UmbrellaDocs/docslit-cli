@@ -135,6 +135,21 @@ export const COMMANDS = [
     examples: ['docslit cache clean'],
   },
   {
+    name: 'check', group: 'Check quality',
+    usage: ['docslit check a11y [--out <dir>] [--level <level>] [--theme <theme>] [--fail-on <impact>] [--format <fmt>]'],
+    summary: 'Run accessibility checks (axe-core in Chromium) against a built site. Needs: npm install -D playwright axe-core.',
+    options: [
+      ['--out <dir>', 'Built site directory to check (default: dist)'],
+      ['--level <level>', 'wcag2a, wcag2aa (default), wcag21aa or wcag22aa'],
+      ['--theme <theme>', 'light, dark or both (default: both)'],
+      ['--pages <ids>', 'Comma-separated page ids to check (default: all)'],
+      ['--max <n>', 'Check at most n pages'],
+      ['--fail-on <impact>', 'Exit 1 at or above this impact: minor, moderate, serious (default) or critical'],
+      ['--format <fmt>', 'text (default), json or github (CI annotations)'],
+    ],
+    examples: ['docslit check a11y --level wcag21aa --format github'],
+  },
+  {
     name: 'deploy', group: 'Build and preview',
     usage: ['docslit deploy (--github-pages | --netlify | --cloudflare | --vercel) [--out <dir>]'],
     summary: 'Write hosting recipe files (does not host anything). Targets can be combined.',

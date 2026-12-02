@@ -5,6 +5,7 @@ import http from 'node:http';
 import pc from 'picocolors';
 import { collectPageIds, toLabel } from './sidebar.js';
 import { collectHiddenIds, isHiddenMeta } from './navigation.js';
+import { importFromProject } from './project-import.js';
 
 const PDF_MARGINS = { top: '1.5cm', right: '2cm', bottom: '1.5cm', left: '2cm' };
 
@@ -169,7 +170,7 @@ export function buildPdfManifest({ options, chapters, pageToChapter, pagesData }
 
 async function loadPlaywright() {
   try {
-    return await import('playwright');
+    return await importFromProject('playwright');
   } catch {
     console.error(`\n  ${pc.red('Error:')} PDF generation requires Playwright in your project:\n`);
     console.error(`    ${pc.cyan('npm install -D playwright')}`);
