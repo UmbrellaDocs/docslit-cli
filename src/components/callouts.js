@@ -146,6 +146,7 @@ class WcTooltip extends LitElement {
 customElements.define('wc-tooltip',WcTooltip);
 
 // ── WC-UPDATE ──────────────────────────────────────────────────────────────
+const _dlVer=(v)=>/^\\d/.test(String(v))?'v'+v:String(v);
 class WcUpdate extends LitElement {
   static properties={version:{type:String},type:{type:String},date:{type:String},label:{type:String},description:{type:String},tags:{type:String}};
   static styles=css\`
@@ -176,10 +177,10 @@ class WcUpdate extends LitElement {
   render(){
     if(this.label||this.description||this.tags){
       const id=this.id||_slug(this.label);
-      return html\`<div class="wrap tl"><div class="side">\${this.label?html\`<a class="label" href="#\${id}">\${this.label}</a>\`:nothing}\${this.version?html\`<span class="version">v\${this.version}</span>\`:nothing}\${this.description?html\`<span class="desc">\${this.description}</span>\`:nothing}\${this._tags().length?html\`<span class="tags">\${this._tags().map(t=>html\`<span class="tag">\${t}</span>\`)}</span>\`:nothing}</div><div class="body"><slot></slot></div></div>\`;
+      return html\`<div class="wrap tl"><div class="side">\${this.label?html\`<a class="label" href="#\${id}">\${this.label}</a>\`:nothing}\${this.version?html\`<span class="version">\${_dlVer(this.version)}</span>\`:nothing}\${this.description?html\`<span class="desc">\${this.description}</span>\`:nothing}\${this._tags().length?html\`<span class="tags">\${this._tags().map(t=>html\`<span class="tag">\${t}</span>\`)}</span>\`:nothing}</div><div class="body"><slot></slot></div></div>\`;
     }
     const t=this.type||'added';
-    return html\`<div class="wrap"><span class="badge \${t}">\${t}</span><div class="body"><div class="meta">\${this.version?html\`<span class="version">v\${this.version}</span>\`:nothing}\${this.date?html\`<span class="date">\${this.date}</span>\`:nothing}</div><slot></slot></div></div>\`;
+    return html\`<div class="wrap"><span class="badge \${t}">\${t}</span><div class="body"><div class="meta">\${this.version?html\`<span class="version">\${_dlVer(this.version)}</span>\`:nothing}\${this.date?html\`<span class="date">\${this.date}</span>\`:nothing}</div><slot></slot></div></div>\`;
   }
 }
 customElements.define('wc-update',_lazy(WcUpdate));
@@ -192,8 +193,8 @@ class WcUpdateFilter extends LitElement {
   static properties={_sel:{state:true}};
   static styles=css\`
     :host{display:block;margin:0 0 16px}
-    .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-family:var(--font-sans,'Inter',sans-serif)}
-    button{font:inherit;font-size:12px;font-weight:600;padding:2px 10px;border-radius:var(--r-pill,100px);border:1px solid var(--border,#2a2a2a);color:var(--text2,#a0a0a0);background:var(--surface,#111);cursor:pointer}
+    .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-family:var(--font-sans,'Inter',sans-serif)}
+    button{font:inherit;font-size:12px;font-weight:600;line-height:1.5;padding:4px 12px;border-radius:var(--r-pill,100px);border:1px solid var(--border,#2a2a2a);color:var(--text2,#a0a0a0);background:var(--surface,#111);cursor:pointer}
     button:hover{border-color:var(--accent,#01696f);color:var(--text,#f0f0f0)}
     button[aria-pressed=true]{border-color:var(--accent,#01696f);color:var(--text,#f0f0f0);background:color-mix(in srgb,var(--accent,#01696f) 18%,transparent)}
     button:focus-visible{outline:2px solid var(--accent,#01696f);outline-offset:2px}

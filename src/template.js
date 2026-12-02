@@ -3292,7 +3292,7 @@ html.light .docs-content tr:hover td { background: rgba(0,0,0,.015); }
 
 /* LIGHT-DOM WC-* LAYOUT — applied before Lit upgrades elements, independent of shadow DOM.
    Prevents inline-display flash and guarantees consistent block spacing. */
-wc-callout, wc-alert, wc-banner, wc-update,
+wc-callout, wc-alert, wc-banner, wc-update, wc-update-filter,
 wc-card, wc-prompt,
 wc-fields, wc-response-fields, wc-color, wc-table, wc-asciidoc-table, wc-schema, wc-mermaid,
 wc-endpoint, wc-runnable-endpoint,
