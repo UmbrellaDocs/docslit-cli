@@ -8,12 +8,13 @@ All notable changes to docslit are listed here. Newest versions are at the top.
 
 ### Security
 
-- **Fewer third-party packages.** Installing docslit now pulls in 179 packages instead of 304. The dev server, live reload, file watching, file helpers, terminal colours, git access and OpenAPI overlays use Node.js built-ins and small modules in this repository instead of `express`, `ws`, `chokidar`, `fs-extra`, `picocolors`, `isomorphic-git` and `openapi-overlays-js`. FlexSearch is bundled into the package at publish time and is no longer installed.
+- **Fewer third-party packages.** Installing docslit now pulls in 156 packages instead of 304. The dev server, live reload, file watching, file helpers, terminal colours, git access, OpenAPI `$ref` resolution and OpenAPI overlays use Node.js built-ins and small modules in this repository instead of `express`, `ws`, `chokidar`, `fs-extra`, `picocolors`, `isomorphic-git`, `@redocly/openapi-core` and `openapi-overlays-js`. FlexSearch is bundled into the package at publish time and is no longer installed.
 - **Locked dependency versions.** The published package includes an `npm-shrinkwrap.json`, so `npm install docslit` installs exactly the dependency versions that were tested, instead of the newest versions that match each range on the day. Direct dependencies are also pinned to exact versions. pnpm, Yarn and Bun ignore the shrinkwrap and still use the pinned direct versions.
 
 ### Changes
 
 - **Versioned docs and git dates use the `git` command.** Building versions from branches and reading last-modified dates from history now need `git` on the `PATH`. Without it, version branches are skipped and dates fall back to file modification times. Dates come from one `git log` pass, so large sites build faster, and they now work when the project is a subfolder of a repository.
+- **Remote `$ref`s in OpenAPI specs are no longer downloaded.** References within the spec and to other local files work as before. A `$ref` to a URL now fails the build with instructions: bundle the spec into one file first (for example `npx @redocly/cli bundle openapi.yaml -o openapi.bundled.yaml`) and point `openapi` in `docslit.json` at the bundled file. `$ref` text inside example, default, const and enum values is now left as data instead of failing the build.
 - **OpenAPI overlay targets follow RFC 9535 JSONPath.** `[-1]` selects the last item (it used to select nothing), and a filter such as `[?@.required]` matches when the field exists, even if it is `false` (it used to require a truthy value). An overlay action with an invalid target is reported and skipped instead of stopping the build.
 
 ### Bug fixes

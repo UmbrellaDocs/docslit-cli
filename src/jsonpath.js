@@ -259,9 +259,17 @@ function select(node, selector, root) {
   }
 }
 
-function descendants(node, out = []) {
+// Dereferenced OpenAPI specs can contain cycles (a schema that refers to itself): never revisit
+// an object that is already on the current path.
+function descendants(node, out = [], ancestors = new Set()) {
   out.push(node);
-  for (const child of children(node.value)) descendants(child, out);
+  const v = node.value;
+  if (v === null || typeof v !== 'object' || ancestors.has(v)) return out;
+  ancestors.add(v);
+  for (const child of children(v)) {
+    if (child.value === null || typeof child.value !== 'object' || !ancestors.has(child.value)) descendants(child, out, ancestors);
+  }
+  ancestors.delete(v);
   return out;
 }
 

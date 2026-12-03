@@ -543,14 +543,14 @@
       "oneOf": [
         {
           "type": "string",
-          "description": "Path to the OpenAPI spec file (YAML or JSON)."
+          "description": "Path to the OpenAPI spec file (YAML or JSON). $ref to local files is resolved; remote URLs are not fetched, so bundle such a spec into one file first (for example with `npx @redocly/cli bundle`)."
         },
         {
           "type": "object",
           "properties": {
             "spec": {
               "type": "string",
-              "description": "Path to the OpenAPI spec file."
+              "description": "Path to the OpenAPI spec file (YAML or JSON). $ref to local files is resolved; remote URLs are not fetched, so bundle such a spec into one file first (for example with `npx @redocly/cli bundle`)."
             },
             "overlay": {
               "type": "string",

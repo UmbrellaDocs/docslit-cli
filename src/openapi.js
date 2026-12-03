@@ -1,4 +1,4 @@
-import { bundle, createConfig } from '@redocly/openapi-core';
+import { dereferenceSpec } from './openapi-refs.js';
 import { applyOverlay } from './overlay.js';
 import fs from 'node:fs/promises';
 import { pathExists } from './fs-helpers.js';
@@ -100,18 +100,10 @@ export async function loadSpec(specPath, overlayPath = null) {
     throw new Error(`OpenAPI spec not found: ${specPath}`);
   }
 
-  const config = await createConfig({});
-  const result = await bundle({ ref: abs, config, dereference: true });
-
-  if (result.problems.length) {
-    const errors = result.problems.filter(p => p.severity === 'error');
-    if (errors.length) {
-      const msgs = errors.map(p => p.message).join('; ');
-      throw new Error(`OpenAPI spec has errors: ${msgs}`);
-    }
+  let { spec, problems } = await dereferenceSpec(abs);
+  if (problems.length) {
+    throw new Error(`OpenAPI spec has errors: ${problems.join('; ')}`);
   }
-
-  let spec = result.bundle.parsed;
 
   if (overlayPath) {
     const overlayAbs = path.resolve(overlayPath);

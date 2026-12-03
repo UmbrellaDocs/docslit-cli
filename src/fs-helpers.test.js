@@ -608,7 +608,7 @@ describe('build filesystem behavior', () => {
       import { registerHooks } from 'node:module';
       registerHooks({ resolve(specifier, context, nextResolve) {
         if (specifier.endsWith('/src/build.js')) process.stderr.write('BUILD LOADED\\n');
-        if (/^(@redocly\\/openapi-core|pdf-lib)(\\/|$)/.test(specifier)) {
+        if (/^pdf-lib(\\/|$)|(^|\\/)openapi\\.js$/.test(specifier)) {
           process.stderr.write('OPTIONAL: ' + specifier + '\\n');
         }
         return nextResolve(specifier, context);

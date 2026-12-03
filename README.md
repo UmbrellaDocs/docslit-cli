@@ -248,6 +248,24 @@ Pages stay plain Markdown (never MDX), so a stray `<` or `{` never breaks the im
 
 Other Markdown or MDX folders (Docusaurus, Sphinx, VitePress, Starlight, Nextra) import as plain folders with an automatic sidebar.
 
+## OpenAPI reference
+
+Point `docslit.json` at your spec with `"openapi": "openapi.yaml"`, or `{ "spec": "openapi.yaml", "overlay": "overlay.yaml" }` to apply an [OpenAPI Overlay](https://spec.openapis.org/overlay/v1.0.0) on top. `docslit openapi scaffold openapi.yaml` writes one page per operation, and `<wc-endpoint ref="operationId">` fills an endpoint from the spec in any page.
+
+- **Split specs work.** A `$ref` can point inside the same file (`#/components/schemas/Pet`) or to another file on disk (`schemas/pet.yaml`, `common.yaml#/components/responses/NotFound`), relative to the file that contains it. Loops, such as a schema that refers to itself, are fine.
+- **Remote references are not fetched.** A `$ref` to a URL (`https://example.com/schemas/pet.yaml`) is reported as an error, because a build should not download files named inside a spec. If your spec uses them, bundle it into one file first and point docslit at the result:
+
+  ```bash
+  npx @redocly/cli bundle openapi.yaml -o openapi.bundled.yaml
+  ```
+
+  ```json
+  { "openapi": "openapi.bundled.yaml" }
+  ```
+
+  Re-run the bundle command whenever the spec changes, for example in the same CI step that runs `docslit build`. Any other bundler that writes a single YAML or JSON file works too.
+- **Overlay targets** are [RFC 9535](https://www.rfc-editor.org/rfc/rfc9535) JSONPath, for example `$.paths['/pets'].get` or `$.paths.*.*.parameters[?@.in == 'query']`.
+
 ## Python API reference
 
 Document a Python package with mkdocstrings-style directives and no Python at build time. `docslit api python mypkg --pages` runs [Griffe](https://mkdocstrings.github.io/griffe/) (`griffe`, `uvx griffe` or `python -m griffe`; install with `pip install griffe` or `uv tool install griffe`), writes `api/python/mypkg.json`, adds `mypkg` to `python.packages` in docslit.json, and with `--pages` scaffolds `docs/api/mypkg/` (one page per public module, plus an index) and an "API reference" sidebar group. Commit the JSON: builds never run Python. Re-run the command to refresh it, or pass `--from dump.json` to use an existing dump. Existing pages are never overwritten.

@@ -50,7 +50,6 @@
   ],
   "license": "Apache-2.0",
   "dependencies": {
-    "@redocly/openapi-core": "2.6.0",
     "@resvg/resvg-js": "2.6.2",
     "fflate": "0.8.3",
     "image-size": "2.1.0",
@@ -96,7 +95,6 @@
     "esbuild": "0.28.2"
   },
   "overrides": {
-    "katex": "$katex",
-    "minimatch": "11.0.1"
+    "katex": "$katex"
   }
 }
