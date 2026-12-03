@@ -1,5 +1,5 @@
 // Fern (fern/docs.yml + generators.yml + versions/products) -> docslit.json
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import path from 'path';
 import { load as yamlLoad } from 'js-yaml';
 import matter from '../frontmatter.js';

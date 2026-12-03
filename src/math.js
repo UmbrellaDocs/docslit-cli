@@ -9,7 +9,7 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import katex from 'katex';
 import remarkMath from 'remark-math';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
 import { createRequire } from 'module';
 

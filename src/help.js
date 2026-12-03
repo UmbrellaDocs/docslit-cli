@@ -5,7 +5,7 @@
  * Keep this in sync with each command's argument parsing; help.test.js greps the
  * command modules for `--flag` literals and fails when one is missing here.
  */
-import pc from 'picocolors';
+import pc from './term-colors.js';
 
 /** Display order of groups in `docslit --help`. */
 const GROUPS = [

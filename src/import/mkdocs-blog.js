@@ -1,7 +1,7 @@
 // Material for MkDocs blog plugin -> real DocsLit pages.
 // Material renders the blog index, category and archive pages at build time; DocsLit needs files, so this
 // module reads the posts, maps their metadata and produces the listing pages plus the old-URL data.
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import path from 'path';
 import { load as yamlLoad } from 'js-yaml';
 

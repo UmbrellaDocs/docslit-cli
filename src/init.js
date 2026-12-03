@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { pathExists, ensureDir } from './fs-helpers.js';
 import path from 'path';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { detectEditUrl } from './config.js';
 import { isThemeName, isValidPalette, suggestName, allThemeIds, allPaletteIds } from './themes.js';
 

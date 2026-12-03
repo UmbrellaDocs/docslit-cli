@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
 import vm from 'vm';
 import { fileURLToPath, pathToFileURL } from 'url';

@@ -1,9 +1,9 @@
-import { bundle, createConfig } from '@redocly/openapi-core';
-import { applyOverlay } from 'openapi-overlays-js/src/overlay.js';
+import { dereferenceSpec } from './openapi-refs.js';
+import { applyOverlay } from './overlay.js';
 import fs from 'node:fs/promises';
 import { pathExists } from './fs-helpers.js';
 import path from 'path';
-import { parseWithPointers } from '@stoplight/yaml';
+import { load as yamlLoad } from 'js-yaml';
 
 function deriveOperationId(method, urlPath) {
   const parts = urlPath.split('/').filter(Boolean).map(p => {
@@ -100,18 +100,10 @@ export async function loadSpec(specPath, overlayPath = null) {
     throw new Error(`OpenAPI spec not found: ${specPath}`);
   }
 
-  const config = await createConfig({});
-  const result = await bundle({ ref: abs, config, dereference: true });
-
-  if (result.problems.length) {
-    const errors = result.problems.filter(p => p.severity === 'error');
-    if (errors.length) {
-      const msgs = errors.map(p => p.message).join('; ');
-      throw new Error(`OpenAPI spec has errors: ${msgs}`);
-    }
+  let { spec, problems } = await dereferenceSpec(abs);
+  if (problems.length) {
+    throw new Error(`OpenAPI spec has errors: ${problems.join('; ')}`);
   }
-
-  let spec = result.bundle.parsed;
 
   if (overlayPath) {
     const overlayAbs = path.resolve(overlayPath);
@@ -119,8 +111,13 @@ export async function loadSpec(specPath, overlayPath = null) {
       throw new Error(`OpenAPI overlay not found: ${overlayPath}`);
     }
     const overlayRaw = await fs.readFile(overlayAbs, 'utf8');
-    const overlay = parseWithPointers(overlayRaw).data;
-    spec = applyOverlay(spec, overlay);
+    let overlay;
+    try {
+      overlay = yamlLoad(overlayRaw);
+    } catch (e) {
+      throw new Error(`OpenAPI overlay ${overlayPath} is not valid YAML or JSON: ${e.message}`);
+    }
+    spec = applyOverlay(spec, overlay, { warn: (msg) => console.warn(`  Warning: ${msg}`) });
   }
 
   return spec;

@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'node:fs/promises';
 import { ensureDir } from './fs-helpers.js';
 import http from 'node:http';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { collectPageIds, toLabel } from './sidebar.js';
 import { collectHiddenIds, isHiddenMeta } from './navigation.js';
 import { importFromProject } from './project-import.js';

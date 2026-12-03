@@ -1,7 +1,7 @@
 /**
  * docslit components [tag] [--json] — list built-in wc-* components or show one.
  */
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { getComponentManifest, getComponent, getCategoryLabels } from './component-manifest.js';
 
 function printDetail(c) {

@@ -46,6 +46,7 @@ const REUSABLES = `# Reusable snippets and variables
 const OPENAPI = `# OpenAPI-driven API reference
 
 - Point docslit.json at the spec: \`"openapi": "openapi.yaml"\` or \`{"spec": "openapi.yaml", "overlay": "overlay.yaml"}\`.
+- \`$ref\` to the same file or to other local files is resolved. Remote \`$ref\` URLs are never fetched and fail the build: bundle such a spec first (\`npx @redocly/cli bundle openapi.yaml -o openapi.bundled.yaml\`) and point docslit.json at the bundled file.
 - Generate one page per operation from the CLI: \`docslit openapi scaffold <spec.yaml> [--overlay overlay.yaml] [--new-only]\` (run it in the project root; it writes docs pages and sidebar entries). Re-run with --new-only to add only missing operations.
 - In a hand-written page, reference an operation by operationId instead of retyping it: \`<wc-endpoint ref="getUser"></wc-endpoint>\` or give method + url explicitly. \`get_component wc-endpoint\` lists every attribute and the allowed children (wc-fields for parameters, wc-response-fields / wc-responses for results, wc-code-tab for request samples).
 - Document parameters with \`<wc-fields>\`/\`<wc-field name type required>\`; field names are exactly the API's names; mark \`required\`, give \`default\`/\`enum\` when known.

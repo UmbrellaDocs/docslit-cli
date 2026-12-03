@@ -5,15 +5,14 @@
  * crawler does (scripts/crawl-dist.js) and require zero broken links.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
-import git from 'isomorphic-git';
+import git from './test-fixtures/git.js';
 import * as yaml from 'js-yaml';
-import * as nodeFs from 'node:fs';
 import { buildNavState, buildSidebarHtml } from './nav-chrome.js';
 import { buildOfflineAppFile } from './template.js';
 import { crawlDist } from '../scripts/crawl-dist.js';
@@ -236,8 +235,8 @@ describe('static build: versions with basePath "/docs"', () => {
       }
       return out;
     };
-    for (const f of await walk('.')) await git.add({ fs: nodeFs, dir, filepath: f.replace(/^\.\//, '') });
-    await git.commit({ fs: nodeFs, dir, message, author: { name: 't', email: 't@example.com' } });
+    for (const f of await walk('.')) await git.add({ dir, filepath: f.replace(/^\.\//, '') });
+    await git.commit({ dir, message, author: { name: 't', email: 't@example.com' } });
   };
   beforeAll(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'docslit-seo-ver-'));
@@ -247,12 +246,12 @@ describe('static build: versions with basePath "/docs"', () => {
       name: 'SEO', url: 'https://example.com', basePath: '/docs', sidebar: SIDEBAR,
       versions: { default: '2.0', list: [{ version: '2.0', branch: 'main' }, { version: '1.0', branch: 'v1' }] },
     });
-    await git.init({ fs: nodeFs, dir, defaultBranch: 'main' });
+    await git.init({ dir, defaultBranch: 'main' });
     await commitAll('v2');
-    await git.branch({ fs: nodeFs, dir, ref: 'v1', checkout: true });
+    await git.branch({ dir, ref: 'v1', checkout: true });
     await fs.appendFile(path.join(dir, 'docs/faq.md'), '\nVersion one only.\n');
     await commitAll('v1');
-    await git.checkout({ fs: nodeFs, dir, ref: 'main' });
+    await git.checkout({ dir, ref: 'main' });
     await build(dir);
   }, 180000);
   afterAll(() => fs.remove(dir));
@@ -327,10 +326,10 @@ describe('agents.markdownFrontmatter and basePath in agent URLs', () => {
     dist = path.join(dir, 'dist');
     await fs.outputFile(path.join(dir, 'docs/faq.md'), '---\ntitle: FAQ\ndescription: Questions\ntokens: 1\n---\n\n# FAQ\n\nHello there.\n');
     await fs.outputFile(path.join(dir, 'docs/plain.md'), '# Plain\n\nNo frontmatter here.\n');
-    await git.init({ fs: nodeFs, dir, defaultBranch: 'main' });
+    await git.init({ dir, defaultBranch: 'main' });
     await cfg();
-    for (const f of ['docslit.json', 'docs/faq.md', 'docs/plain.md']) await git.add({ fs: nodeFs, dir, filepath: f });
-    await git.commit({ fs: nodeFs, dir, message: 'init', author: { name: 't', email: 't@example.com' } });
+    for (const f of ['docslit.json', 'docs/faq.md', 'docs/plain.md']) await git.add({ dir, filepath: f });
+    await git.commit({ dir, message: 'init', author: { name: 't', email: 't@example.com' } });
   }, 60000);
   afterAll(() => fs.remove(dir));
 

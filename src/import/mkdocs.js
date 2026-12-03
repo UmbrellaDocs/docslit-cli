@@ -3,7 +3,7 @@
 //
 // One reader covers MkDocs 1.x, Material, ProperDocs and Zensical: they share mkdocs.yml,
 // and zensical.toml holds the same keys under [project].
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import path from 'path';
 import { load as yamlLoad } from 'js-yaml';
 import { parseToml } from './toml.js';

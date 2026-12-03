@@ -4,8 +4,7 @@ import path from 'path';
 import os from 'os';
 import { fileURLToPath } from 'url';
 import { readFileSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'fs';
-import git from 'isomorphic-git';
-import * as nodeFs from 'node:fs';
+import git from './test-fixtures/git.js';
 import { parseDoc } from './markdown.js';
 import { rewriteMdxTags, pascalToWcKebab, COMPONENT_MAP } from './mdx-bridge.js';
 import { getAllPageIds, getVersionConfig, getOpenAPIConfig, gitReadFile, getVersionSidebar, getChangedDocs, getAnnouncement, hashAnnouncementMessage } from './config.js';
@@ -901,7 +900,7 @@ describe('git helpers (isomorphic-git)', () => {
     if (existsSync(tmpDir)) rmSync(tmpDir, { recursive: true });
     mkdirSync(tmpDir, { recursive: true });
 
-    await git.init({ fs: nodeFs, dir: tmpDir, defaultBranch: 'main' });
+    await git.init({ dir: tmpDir, defaultBranch: 'main' });
 
     // Create docs directory and files on main
     mkdirSync(path.join(tmpDir, 'docs'), { recursive: true });
@@ -912,14 +911,14 @@ describe('git helpers (isomorphic-git)', () => {
       sidebar: [{ group: 'Guide', pages: ['intro', 'setup'] }],
     }));
 
-    await git.add({ fs: nodeFs, dir: tmpDir, filepath: 'docs/intro.md' });
-    await git.add({ fs: nodeFs, dir: tmpDir, filepath: 'docs/setup.md' });
-    await git.add({ fs: nodeFs, dir: tmpDir, filepath: 'docslit.json' });
-    await git.commit({ fs: nodeFs, dir: tmpDir, author, message: 'initial' });
+    await git.add({ dir: tmpDir, filepath: 'docs/intro.md' });
+    await git.add({ dir: tmpDir, filepath: 'docs/setup.md' });
+    await git.add({ dir: tmpDir, filepath: 'docslit.json' });
+    await git.commit({ dir: tmpDir, author, message: 'initial' });
 
     // Create docs-v1 branch with a different setup.md
-    await git.branch({ fs: nodeFs, dir: tmpDir, ref: 'docs-v1' });
-    await git.checkout({ fs: nodeFs, dir: tmpDir, ref: 'docs-v1' });
+    await git.branch({ dir: tmpDir, ref: 'docs-v1' });
+    await git.checkout({ dir: tmpDir, ref: 'docs-v1' });
 
     writeFileSync(path.join(tmpDir, 'docs', 'setup.md'), '---\ntitle: Setup v1\n---\n# Setup v1\n');
     writeFileSync(path.join(tmpDir, 'docslit.json'), JSON.stringify({
@@ -927,12 +926,12 @@ describe('git helpers (isomorphic-git)', () => {
       sidebar: [{ group: 'Guide', pages: ['intro', 'setup'] }],
     }));
 
-    await git.add({ fs: nodeFs, dir: tmpDir, filepath: 'docs/setup.md' });
-    await git.add({ fs: nodeFs, dir: tmpDir, filepath: 'docslit.json' });
-    await git.commit({ fs: nodeFs, dir: tmpDir, author, message: 'v1 changes' });
+    await git.add({ dir: tmpDir, filepath: 'docs/setup.md' });
+    await git.add({ dir: tmpDir, filepath: 'docslit.json' });
+    await git.commit({ dir: tmpDir, author, message: 'v1 changes' });
 
     // Go back to main
-    await git.checkout({ fs: nodeFs, dir: tmpDir, ref: 'main' });
+    await git.checkout({ dir: tmpDir, ref: 'main' });
   });
 
   afterAll(() => {

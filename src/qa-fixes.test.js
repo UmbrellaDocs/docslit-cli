@@ -50,7 +50,7 @@ describe('sidebar group root links', () => {
 // ── CLI bug fixes reported by the docs pass ──────────────────────────────────
 import os from 'os';
 import path from 'path';
-import fsx from 'fs-extra';
+import fsx from './fsx.js';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { checkPageNavigation } from './nav-validate.js';

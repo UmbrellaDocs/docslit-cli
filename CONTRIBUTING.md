@@ -60,6 +60,53 @@ node ../bin/docslit.js dev
 The CLI entry point is [bin/docslit.js](bin/docslit.js). Commands live in
 [src/](src/), and the built-in web components are in [src/components/](src/components/).
 
+## Dependencies
+
+DocsLit keeps its runtime dependencies few, to limit what a compromised package
+could reach. Before adding one, check whether Node.js built-ins or a small module
+in `src/` can do the job.
+
+- Add runtime dependencies at an exact version (`npm install --save-exact`).
+- Commit the updated `package-lock.json`.
+- `npm pack` and `npm publish` generate `npm-shrinkwrap.json` from the lockfile,
+  with dev-only packages removed, so users install the versions you tested. Don't
+  commit it: `postpack` deletes it, and `.gitignore` excludes it.
+
+## Releasing
+
+GitHub publishes docslit to npm: nobody runs `npm publish` locally, and no npm token is
+stored anywhere. Each version on npm gets a provenance statement linking it to the commit
+and workflow run that built it, shown on npmjs.com as "Built and signed on GitHub Actions".
+
+1. Run `npm version <x.y.z> --no-git-tag-version` (it updates `package.json` and `package-lock.json`),
+   move the changelog's "Unreleased" entries under the new version, and merge to `main`.
+2. On GitHub, create a release with the tag `v<x.y.z>` (matching `package.json`) and publish it.
+   Tick "Set as a pre-release" to publish under the npm `next` tag instead of `latest`.
+3. [.github/workflows/publish.yml](.github/workflows/publish.yml) checks the tag, runs the tests
+   and publishes. Watch it in the repository's Actions tab.
+
+### One-time setup
+
+On npmjs.com, open the docslit package → **Settings** → **Trusted Publisher**, choose
+**GitHub Actions**, and enter:
+
+| Field | Value |
+|---|---|
+| Organization or user | `UmbrellaDocs` |
+| Repository | `docslit-cli` |
+| Workflow filename | `publish.yml` |
+| Environment name | `npm` |
+| Allowed actions | tick `npm publish` |
+
+npm checks these only when a publish runs, and a new trusted publisher expires if it isn't
+used within 2 days, so set it up shortly before a release. Once one release has published
+this way, go to **Settings** → **Publishing access**, choose **Require two-factor
+authentication and disallow tokens**, and revoke any old npm tokens. Trusted publishing
+keeps working; stolen tokens no longer can.
+
+Optional: in the GitHub repository's **Settings** → **Environments** → **npm**, add yourself
+as a required reviewer, so each publish waits for your approval after the tests pass.
+
 ## Pull requests
 
 Before opening a pull request:

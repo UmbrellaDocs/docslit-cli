@@ -1,4 +1,3 @@
-import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'node:fs/promises';
@@ -6,9 +5,9 @@ import { existsSync } from 'node:fs';
 import { pathExists } from './fs-helpers.js';
 import { translateCssHooks } from './css-hooks.js';
 import { createServer } from 'http';
-import { WebSocketServer } from 'ws';
-import chokidar from 'chokidar';
-import pc from 'picocolors';
+import { createApp, serveStatic, attachLiveReload } from './dev-server.js';
+import { watchPaths } from './watch.js';
+import pc from './term-colors.js';
 import { loadConfig, getAllPageIds, getVersionConfig, getOpenAPIConfig, gitReadFile, getVersionNavigation } from './config.js';
 import { pageNavMeta, walkPages, isSearchableMeta, collectHiddenIds, isNoindexMeta } from './navigation.js';
 import { pageClientInfo, withApiTab } from './nav-chrome.js';
@@ -62,15 +61,9 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
     return attrs;
   }
 
-  const app = express();
+  const app = createApp();
   const server = createServer(app);
-  const wss = new WebSocketServer({ server });
-
-  const clients = new Set();
-  wss.on('connection', (ws) => {
-    clients.add(ws);
-    ws.on('close', () => clients.delete(ws));
-  });
+  const { broadcast } = attachLiveReload(server);
 
   let titleMap = {};
   let navMeta = {};
@@ -119,13 +112,6 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
     return result;
   }
 
-  function broadcast(event) {
-    const msg = JSON.stringify(event);
-    for (const client of clients) {
-      if (client.readyState === 1) client.send(msg);
-    }
-  }
-
   function themeFilePath(cfg) {
     const parsed = parseThemeConfig(cfg);
     return parsed.file ? path.resolve(cwd, parsed.file) : null;
@@ -139,21 +125,18 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
   // Watch for changes
   const docsDir = path.join(cwd, 'docs');
   const componentsDir = path.join(cwd, 'components');
-  const watchPaths = [
-    // chokidar >=4 has no glob support: watch directories and filter in the handler.
+  const watchList = [
     path.join(cwd, 'docs'),
     path.join(cwd, 'docslit.json'),
     path.join(cwd, 'components'),
   ];
   const themePath = themeFilePath(config);
-  if (themePath) watchPaths.push(themePath);
+  if (themePath) watchList.push(themePath);
   const openapiConf = getOpenAPIConfig(config);
-  if (openapiConf?.spec) watchPaths.push(path.join(cwd, openapiConf.spec));
-  if (openapiConf?.overlay) watchPaths.push(path.join(cwd, openapiConf.overlay));
+  if (openapiConf?.spec) watchList.push(path.join(cwd, openapiConf.spec));
+  if (openapiConf?.overlay) watchList.push(path.join(cwd, openapiConf.overlay));
 
-  watcher = chokidar.watch(watchPaths, { ignoreInitial: true });
-
-  watcher.on('all', async (event, filePath) => {
+  watcher = watchPaths(watchList, async (filePath) => {
     const isCodeDep = codeDeps.has(path.resolve(filePath));
     const docsRel = path.relative(path.join(cwd, 'docs'), filePath);
     const inDocs = !docsRel.startsWith('..') && !path.isAbsolute(docsRel);
@@ -406,12 +389,12 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
     res.json(index);
   }
   app.get('/api/search-index', handleSearchIndex);
-  app.get('/api/search-index/:version', handleSearchIndex);
+  app.get('/api/search-index/{*version}', handleSearchIndex);
 
   // Serve local Lit vendor bundles (no CDN requests)
-  app.use('/vendor', express.static(path.join(__dirname, 'vendor')));
+  app.use('/vendor', serveStatic(path.join(__dirname, 'vendor')));
   // KaTeX CSS + fonts (math is rendered at build/parse time; only the stylesheet is client-side)
-  app.use('/katex', express.static(katexDistDir()));
+  app.use('/katex', serveStatic(katexDistDir()));
 
   // Generated monogram favicon (when none is configured or detected)
   app.get('/favicon.svg', (req, res, next) => {
@@ -433,7 +416,7 @@ export async function dev({ port = 3000, themePicker = false } = {}) {
   }
 
   // Serve custom user components
-  app.use('/components', express.static(path.join(cwd, 'components')));
+  app.use('/components', serveStatic(path.join(cwd, 'components')));
 
   // Configured logo files live at the project root (build copies them to the same relative path).
   app.use((req, res, next) => {

@@ -3,7 +3,7 @@
  * agent-facing outputs an AI-readiness checker reads: llms.txt and vercel.json.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';

@@ -15,9 +15,9 @@
  *   <!-- docslit-lint-disable rule-a, rule-b -->      whole file (no list = all rules)
  *   <!-- docslit-lint-disable-next-line rule -->      the following line only
  */
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { parseArgs, assertCleanArgs, resolveFormat } from './cli-args.js';
 import { parseFrontmatter } from './frontmatter.js';
 

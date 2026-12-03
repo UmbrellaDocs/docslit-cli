@@ -1,7 +1,7 @@
 /**
  * docslit schema [config|frontmatter] — print a bundled JSON Schema.
  */
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 

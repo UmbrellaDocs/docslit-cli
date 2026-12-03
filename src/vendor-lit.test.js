@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { LIT_VENDOR_FILES } from './template.js';

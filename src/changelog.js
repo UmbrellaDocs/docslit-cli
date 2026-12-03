@@ -1,5 +1,5 @@
 import path from 'node:path';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import { toLabel } from './sidebar.js';
 
 /**

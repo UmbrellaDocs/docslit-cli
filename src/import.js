@@ -5,10 +5,10 @@
 //   Config:   src/import/{mintlify,fern,gitbook,mkdocs}.js (MkDocs bodies: src/import/pymdown.js)
 //   Docusaurus / VitePress / Starlight: src/import/ssg.js (content roots, ::: containers)
 //   Report:   src/import/report.js (MIGRATION.md / --json)
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
 import os from 'os';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { createRequire } from 'module';
 import { Importer, titleFromPath } from './import/core.js';
 import { loadMintlifyConfig, convertMintlify } from './import/mintlify.js';

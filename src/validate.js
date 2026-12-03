@@ -1,6 +1,6 @@
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import matter, { titleFromMarkdown } from './frontmatter.js';
 import { defaultConfigFor } from './config.js';
 import { unified } from 'unified';

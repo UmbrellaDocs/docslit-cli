@@ -1,12 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import os from 'os';
 import path from 'path';
 import { spawn, execFile } from 'child_process';
 import { promisify } from 'util';
 import { fileURLToPath } from 'url';
-import git from 'isomorphic-git';
-import * as nodeFs from 'node:fs';
+import git from './test-fixtures/git.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -59,8 +58,8 @@ async function commitAll(dir, message, ref) {
     }
     return out;
   };
-  for (const f of await walk('.')) await git.add({ fs: nodeFs, dir, filepath: f.replace(/^\.\//, '') });
-  return git.commit({ fs: nodeFs, dir, message, ref, author: { name: 't', email: 't@example.com' } });
+  for (const f of await walk('.')) await git.add({ dir, filepath: f.replace(/^\.\//, '') });
+  return git.commit({ dir, message, ref, author: { name: 't', email: 't@example.com' } });
 }
 
 describe('versioned build: generated mcp-server.js', () => {
@@ -77,12 +76,12 @@ describe('versioned build: generated mcp-server.js', () => {
     await fs.outputFile(path.join(dir, 'docs/intro.md'), '---\ntitle: Intro\ndescription: Start here\n---\n\n# Intro\n\nShared page about zebras.\n');
     await fs.outputFile(path.join(dir, 'docs/setup.md'), '---\ntitle: Setup 2\n---\n\n# Setup\n\nVersion two setup mentions quokkas.\n');
     await fs.outputFile(path.join(dir, 'docs/assets/pic.png'), 'png');
-    await git.init({ fs: nodeFs, dir, defaultBranch: 'main' });
+    await git.init({ dir, defaultBranch: 'main' });
     await commitAll(dir, 'v2', 'main');
-    await git.branch({ fs: nodeFs, dir, ref: 'v1', checkout: true });
+    await git.branch({ dir, ref: 'v1', checkout: true });
     await fs.outputFile(path.join(dir, 'docs/setup.md'), '---\ntitle: Setup 1\n---\n\n# Setup\n\nVersion one setup mentions wombats.\n');
     await commitAll(dir, 'v1', 'v1');
-    await git.checkout({ fs: nodeFs, dir, ref: 'main', force: true });
+    await git.checkout({ dir, ref: 'main', force: true });
     await fs.outputFile(path.join(dir, 'docs/setup.md'), '---\ntitle: Setup 2\n---\n\n# Setup\n\nVersion two setup mentions quokkas.\n');
     const r = await run(['build', '--out', out, '--no-minify'], dir);
     expect(r.code, r.stdout + r.stderr).toBe(0);

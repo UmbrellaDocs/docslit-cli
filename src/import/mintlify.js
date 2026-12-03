@@ -1,5 +1,5 @@
 // Mintlify (docs.json and legacy mint.json) -> docslit.json
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import path from 'path';
 import { OP_RE, iconOf, findPageFile, OpenApiPages, tidySidebar, collectPageIds } from './nav.js';
 import { buildThemeConfig } from './theme.js';

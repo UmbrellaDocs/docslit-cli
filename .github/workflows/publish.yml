@@ -1,0 +1,83 @@
+name: Publish to npm
+
+# Publishing a GitHub release publishes that version of docslit to npm.
+#
+# npm trusts this workflow directly ("trusted publishing", no npm token is stored anywhere),
+# and every version gets a provenance statement: a signed, public record linking the package
+# on npm to the commit and workflow run that built it.
+#
+# One-time setup on npmjs.com (package docslit → Settings → Trusted Publisher → GitHub Actions):
+#   Organization or user: UmbrellaDocs   Repository: docslit-cli
+#   Workflow filename: publish.yml       Environment name: npm
+#   Allowed actions: tick "npm publish" (new configs only allow staged publishes by default)
+# See CONTRIBUTING.md, "Releasing".
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Test and publish
+    runs-on: ubuntu-latest
+    # A GitHub environment: add required reviewers in the repository settings to approve
+    # each publish by hand. npm only accepts publishes that come from this environment.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # lets npm verify this run (trusted publishing) and sign provenance
+    steps:
+      # Actions are pinned to commits; the comment shows the release each commit is.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          # No dependency cache: a publish always installs from the lockfile from scratch.
+
+      - name: Check the release matches package.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${TAG#v}" != "$version" ]; then
+            echo "::error::Release tag $TAG does not match package.json version $version. Tag the release v$version."
+            exit 1
+          fi
+
+      - name: Check npm supports trusted publishing
+        run: |
+          node -e "
+            const [a, b, c] = process.argv[1].split('.').map(Number);
+            if (a < 11 || (a === 11 && (b < 5 || (b === 5 && c < 1)))) {
+              console.error('::error::npm ' + process.argv[1] + ' is too old for trusted publishing (needs 11.5.1 or later).');
+              process.exit(1);
+            }" "$(npm --version)"
+
+      - run: npm ci
+
+      # src/vendor/ is gitignored; tests read the Lit/FlexSearch bundles.
+      - run: npm run vendor
+
+      - run: npm test
+
+      # prepack rebuilds src/vendor/ and writes the production npm-shrinkwrap.json.
+      - name: Publish
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          if [ "$PRERELEASE" = "true" ]; then
+            npm publish --provenance --access public --tag next
+          else
+            npm publish --provenance --access public
+          fi

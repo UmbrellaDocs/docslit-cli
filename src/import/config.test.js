@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from 'vitest';
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import path from 'path';
 import os from 'os';
 import { runImport, convertMdxSource } from '../import.js';

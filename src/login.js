@@ -1,5 +1,5 @@
 import os from 'node:os';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import {
   CONFIG_PATH, DEFAULT_API_URL, normalizeApiUrl, readStoredConfig, resolveAuth, saveConfig, deleteConfig,
   bearer, promptLine, promptHidden, getFlag,

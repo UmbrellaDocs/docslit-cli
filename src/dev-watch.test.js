@@ -6,7 +6,6 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
 
 const cli = fileURLToPath(new URL('../bin/docslit.js', import.meta.url));
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -40,10 +39,10 @@ async function changeAndWaitForReload(socket, file, content) {
   let listener;
   try {
     const reload = new Promise((resolve, reject) => {
-      listener = data => {
-        if (JSON.parse(data.toString()).type === 'reload') resolve();
+      listener = event => {
+        if (JSON.parse(event.data).type === 'reload') resolve();
       };
-      socket.on('message', listener);
+      socket.addEventListener('message', listener);
       timeout = setTimeout(() => reject(new Error(`No reload for ${file}`)), 8000);
       const write = () => writeFile(file, content).catch(reject);
       write();
@@ -53,7 +52,7 @@ async function changeAndWaitForReload(socket, file, content) {
   } finally {
     clearInterval(interval);
     clearTimeout(timeout);
-    socket.off('message', listener);
+    socket.removeEventListener('message', listener);
   }
 }
 
@@ -91,7 +90,7 @@ describe('dev server file watching', () => {
       expect(await page()).toContain('Updated content');
       await changeAndWaitForReload(socket, component, 'export const value = 2;');
     } finally {
-      socket?.terminate();
+      socket?.close();
       if (child && child.exitCode === null) {
         child.kill();
         await once(child, 'close');
@@ -133,7 +132,7 @@ describe('dev server file watching', () => {
       const source = await readFile(component, 'utf8');
       await changeAndWaitForReload(socket, component, `${source}\n`);
     } finally {
-      socket?.terminate();
+      socket?.close();
       if (child && child.exitCode === null) {
         child.kill();
         await once(child, 'close');

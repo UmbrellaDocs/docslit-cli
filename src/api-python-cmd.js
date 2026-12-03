@@ -6,10 +6,10 @@
  * and optionally scaffolds one `::: module` page per public module. Python is only
  * needed here, never at build time.
  */
-import fs from 'fs-extra';
+import fs from './fsx.js';
 import path from 'path';
 import { execFile } from 'child_process';
-import pc from 'picocolors';
+import pc from './term-colors.js';
 import { patchTopLevelKey } from './theme-cmd.js';
 
 export const DOCSTYLES = ['google', 'numpy', 'sphinx'];

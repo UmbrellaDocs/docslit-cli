@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises';
 import { pathExists } from './fs-helpers.js';
 import path from 'path';
-import nodeFs from 'node:fs';
 import { titleCase, expandAllSidebars, expandSidebarValue, expandTabsValue, hasTabAutogenerate, createFileListSource, hasAutogenerate } from './auto-sidebar.js';
 import { applyNavigation, collectIds } from './navigation.js';
 
@@ -15,14 +14,10 @@ import { detectBrandAssets } from './site-config.js';
 import { setMathConfig } from './math.js';
 import { initPythonApi } from './api-python/site.js';
 import { execFile } from 'node:child_process';
+import { readFileAtRef, listFilesAtRef, changedFiles } from './git.js';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-
-async function getGit() {
-  const mod = await import('isomorphic-git');
-  return mod.default;
-}
 
 let _zeroConfigNoted = false;
 
@@ -105,6 +100,33 @@ export function resolveIssueUrl(config) {
     : `https://gitlab.com/${repo}/-/issues/new`;
 }
 
+/** upstream (else origin) remote URL and its main/master branch, from .git files alone. */
+async function readRemoteFromGitDir(dir) {
+  let gitDir = path.join(dir, '.git');
+  const stat = await fs.stat(gitDir).catch(() => null);
+  if (stat?.isFile()) {
+    const m = (await fs.readFile(gitDir, 'utf8')).match(/^gitdir:\s*(.+)$/m);
+    if (!m) return null;
+    gitDir = path.resolve(dir, m[1].trim());
+  }
+  const configText = await fs.readFile(path.join(gitDir, 'config'), 'utf8').catch(() => '');
+  const urls = {};
+  let section = null;
+  for (const line of configText.split(/\r?\n/)) {
+    const header = line.match(/^\s*\[\s*remote\s+"([^"]+)"\s*\]/);
+    if (header) { section = header[1]; continue; }
+    if (/^\s*\[/.test(line)) { section = null; continue; }
+    const kv = section && line.match(/^\s*url\s*=\s*(.+?)\s*$/);
+    if (kv && !urls[section]) urls[section] = kv[1];
+  }
+  const remoteName = urls.upstream ? 'upstream' : urls.origin ? 'origin' : null;
+  if (!remoteName) return null;
+  const ref = `refs/remotes/${remoteName}/main`;
+  const packed = await fs.readFile(path.join(gitDir, 'packed-refs'), 'utf8').catch(() => '');
+  const hasMain = await pathExists(path.join(gitDir, ref)) || packed.split('\n').some(l => l.endsWith(' ' + ref));
+  return { remoteName, url: urls[remoteName], branch: hasMain ? 'main' : 'master' };
+}
+
 export async function detectEditUrl(dir) {
   try {
     if (!await pathExists(path.join(dir, '.git'))) return null;
@@ -125,18 +147,10 @@ export async function detectEditUrl(dir) {
       }
     } catch (error) {
       if (error.code !== 'ENOENT') return null;
-      const git = await getGit();
-      const remotes = await git.listRemotes({ fs: nodeFs, dir });
-      const remote = remotes.find(r => r.remote === 'upstream') || remotes.find(r => r.remote === 'origin');
-      if (!remote?.url) return null;
-      remoteName = remote.remote;
-      url = remote.url;
-      try {
-        await git.resolveRef({ fs: nodeFs, dir, ref: 'refs/remotes/' + remoteName + '/main' });
-        branch = 'main';
-      } catch {
-        branch = 'master';
-      }
+      // No git executable: read the remotes and refs straight from the repository files.
+      const found = await readRemoteFromGitDir(dir);
+      if (!found) return null;
+      ({ remoteName, url, branch } = found);
     }
     url = url.replace(/^git@github\.com:/, 'https://github.com/');
     url = url.replace(/\.git$/, '');
@@ -165,14 +179,7 @@ export function getVersionConfig(config) {
 }
 
 export async function gitReadFile(branch, filePath, dir) {
-  try {
-    const git = await getGit();
-    const oid = await git.resolveRef({ fs: nodeFs, dir, ref: branch });
-    const { blob } = await git.readBlob({ fs: nodeFs, dir, oid, filepath: path.posix.normalize(filePath.replace(/\\/g, '/')) });
-    return new TextDecoder().decode(blob);
-  } catch {
-    return null;
-  }
+  return readFileAtRef(dir, branch, filePath);
 }
 
 /**
@@ -189,8 +196,7 @@ export async function getVersionNavigation(branch, dir) {
     let source = null;
     if (needsExpand) {
       // Expand against the branch's git tree (docs/ at that ref).
-      const oid = await git.resolveRef({ fs: nodeFs, dir, ref: branch });
-      const files = (await git.listFiles({ fs: nodeFs, dir, ref: oid }))
+      const files = (await listFilesAtRef(dir, branch))
         .filter((f) => f.startsWith('docs/')).map((f) => f.slice('docs/'.length));
       source = createFileListSource(files, (rel) => gitReadFile(branch, `docs/${rel}`, dir));
     }
@@ -216,31 +222,15 @@ export async function getVersionSidebar(branch, dir) {
 }
 
 export async function getChangedDocs(defaultBranch, versionBranch, dir) {
-  try {
-    const git = await getGit();
-    await git.resolveRef({ fs: nodeFs, dir, ref: defaultBranch });
-    await git.resolveRef({ fs: nodeFs, dir, ref: versionBranch });
-    const changed = [];
-    await git.walk({
-      fs: nodeFs,
-      dir,
-      trees: [git.TREE({ ref: defaultBranch }), git.TREE({ ref: versionBranch })],
-      map: async function(filepath, [entryA, entryB]) {
-        if (!filepath.startsWith('docs/')) return;
-        if (!filepath.endsWith('.md')) return;
-        const oidA = entryA ? await entryA.oid() : null;
-        const oidB = entryB ? await entryB.oid() : null;
-        if (oidA !== oidB) {
-          // docs/<id>.agent.md is a rendition of page <id>
-          const id = filepath.replace(/^docs\//, '').replace(/\.md$/, '').replace(/\.agent$/, '');
-          if (!changed.includes(id)) changed.push(id);
-        }
-      },
-    });
-    return changed;
-  } catch {
-    return [];
+  const files = await changedFiles(dir, defaultBranch, versionBranch, ['docs']);
+  const changed = [];
+  for (const filepath of files || []) {
+    if (!filepath.startsWith('docs/') || !filepath.endsWith('.md')) continue;
+    // docs/<id>.agent.md is a rendition of page <id>
+    const id = filepath.replace(/^docs\//, '').replace(/\.md$/, '').replace(/\.agent$/, '');
+    if (!changed.includes(id)) changed.push(id);
   }
+  return changed;
 }
 
 export function hashAnnouncementMessage(message) {

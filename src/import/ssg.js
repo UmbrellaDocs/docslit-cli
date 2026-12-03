@@ -11,7 +11,7 @@
 //      `::: type Title` containers, VitePress `::: details` / `::: code-group`,
 //      `<script setup>` / `<style>` blocks and `[[toc]]`.
 
-import fs from 'fs-extra';
+import fs from '../fsx.js';
 import path from 'path';
 
 const CONFIG_EXT = ['js', 'ts', 'mjs', 'mts', 'cjs'];
