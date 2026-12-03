@@ -10,6 +10,7 @@ All notable changes to docslit are listed here. Newest versions are at the top.
 
 - **Fewer third-party packages.** Installing docslit now pulls in 156 packages instead of 304. The dev server, live reload, file watching, file helpers, terminal colours, git access, OpenAPI `$ref` resolution and OpenAPI overlays use Node.js built-ins and small modules in this repository instead of `express`, `ws`, `chokidar`, `fs-extra`, `picocolors`, `isomorphic-git`, `@redocly/openapi-core` and `openapi-overlays-js`. FlexSearch is bundled into the package at publish time and is no longer installed.
 - **Locked dependency versions.** The published package includes an `npm-shrinkwrap.json`, so `npm install docslit` installs exactly the dependency versions that were tested, instead of the newest versions that match each range on the day. Direct dependencies are also pinned to exact versions. pnpm, Yarn and Bun ignore the shrinkwrap and still use the pinned direct versions.
+- **Signed releases.** Releases are published to npm from GitHub Actions with trusted publishing, so each version carries a provenance statement linking it to the source commit and build. Check it on npmjs.com ("Built and signed on GitHub Actions") or with `npm audit signatures`.
 
 ### Changes
 
