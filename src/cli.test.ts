@@ -1246,9 +1246,12 @@ describe('renderShell — sidebar filter', () => {
     expect(html).toContain('id="sidebar-scroll"');
   });
 
-  it('sidebar items have oninput wired to _filterSidebar', async () => {
+  it('the sidebar filter is wired by event delegation, not inline handlers', async () => {
     const html = await renderShell({ config, mode: 'static' });
-    expect(html).toContain('oninput="_filterSidebar(this.value)"');
+    expect(html).toMatch(/<input class="sidebar-filter" id="sidebar-filter"[^>]*>/);
+    expect(html).not.toContain('oninput=');
+    const js = await buildAppFile('static', {});
+    expect(js).toContain("if (t.id === 'sidebar-filter') _filterSidebar(t.value);");
   });
 });
 
@@ -2452,10 +2455,9 @@ describe('offline build — security hardening', () => {
     expect(markup).not.toMatch(/\bonmouseenter=/);
   });
 
-  it('non-offline HTML retains inline event handlers', async () => {
+  it('non-offline HTML has no inline event handlers either', async () => {
     const html = await renderShell({ config, mode: 'static' });
-    expect(html).toMatch(/\bonclick=/);
-    expect(html).toMatch(/\boninput=/);
+    expect(html).not.toMatch(/\son(click|input|keydown|change)=/);
   });
 
   it('offline HTML inlines styles for file:// compatibility', async () => {
@@ -2492,10 +2494,11 @@ describe('offline build — security hardening', () => {
     expect(js).toContain("var _OFFLINE = true");
   });
 
-  it('non-offline app file does not contain event delegation', async () => {
-    const js = await buildAppFile('static', {});
-    expect(js).toContain("var _OFFLINE = false");
-    expect(js).not.toContain('EVENT DELEGATION');
+  it('every app file wires the chrome by event delegation', async () => {
+    for (const js of [await buildAppFile('static', {}), await buildAppFile('dev', {}), await buildOfflineAppFile({})]) {
+      expect(js).toContain('EVENT DELEGATION');
+      expect(js).not.toMatch(/\son(click|input|keydown|change|mouseenter)="/);
+    }
   });
 
   it('offline theme init file is standalone JS', async () => {

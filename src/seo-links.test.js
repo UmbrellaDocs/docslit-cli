@@ -306,11 +306,10 @@ describe('offline build', () => {
 
   it('offline click handlers read data-page, not the #id href', async () => {
     const app = await buildOfflineAppFile({ minify: false });
-    expect(app).toContain('loadPage(navBtn.dataset.page)');
-    expect(app).toContain('loadPage(this.dataset.page)');
-    expect(app).not.toMatch(/loadPage\((navBtn|this)\.getAttribute\('href'\)\)/);
+    expect(app).toContain('loadPage(page.dataset.page');
+    expect(app).not.toMatch(/loadPage\([a-z]+\.getAttribute\('href'\)\)/);
     // Prev/next links carry the id for that handler and a working #id href.
-    expect(app).toContain(`'<a class="page-nav-btn" data-page="' + pid + '" href="' + phref + '"'`);
+    expect(app).toContain(`'<a class="page-nav-btn" data-page="' + pid + '" href="' + phref + '">`);
     expect(app).toContain("_OFFLINE ? '#' + prev.dataset.page");
   });
 });

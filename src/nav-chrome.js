@@ -186,7 +186,6 @@ export function buildSidebarHtml(config, draftIds = [], activePageId = null, exc
   // absolute "${basePath}${locale}${version}/id" when static, "#id" for the single offline shell.
   const hrefFor = (id) => (nav ? nav.hrefFor(id) : (offline ? `#${id}` : `/${id}`));
   const isExcluded = (id) => draftSet.has(id) || hiddenSet.has(id) || (excludePrefix && id.startsWith(excludePrefix));
-  const sidebarClick = (id) => (offline ? '' : ` onclick="loadPage('${esc(id)}',this);if(window.innerWidth<=1024)closeSidebar();return false;"`);
   const iconOf = (name) => (name ? renderIcon(name, { size: 16, className: 'nav-icon', resolveSrc: (s) => (s.startsWith('/') ? withBasePath(nav?.basePath || '', s) : s) }) : '');
 
   function containsPage(pages, id) {
@@ -210,12 +209,12 @@ export function buildSidebarHtml(config, draftIds = [], activePageId = null, exc
     const deprecated = obj.deprecated === true || meta.deprecated === true || /^deprecated$/i.test(obj.availability || meta.availability || '');
     const href = esc(hrefFor(id));
     if (obj.method) {
-      return `<a class="sidebar-item api-nav-item${active}" data-page="${esc(id)}" href="${href}"${sidebarClick(id)}><span class="api-nav-label">${esc(label)}</span><span class="method-badge ${esc(String(obj.method).toLowerCase())}">${esc(obj.method)}</span></a>`;
+      return `<a class="sidebar-item api-nav-item${active}" data-page="${esc(id)}" href="${href}"><span class="api-nav-label">${esc(label)}</span><span class="method-badge ${esc(String(obj.method).toLowerCase())}">${esc(obj.method)}</span></a>`;
     }
     if (!icon && !badges && !deprecated) {
-      return `<a class="sidebar-item${active}" data-page="${esc(id)}" href="${href}"${sidebarClick(id)}>${esc(label)}</a>`;
+      return `<a class="sidebar-item${active}" data-page="${esc(id)}" href="${href}">${esc(label)}</a>`;
     }
-    return `<a class="sidebar-item sidebar-item-rich${active}${deprecated ? ' is-deprecated' : ''}" data-page="${esc(id)}" href="${href}"${sidebarClick(id)}>${icon ? `<span class="sidebar-item-icon">${icon}</span>` : ''}<span class="sidebar-item-label">${esc(label)}</span>${badges}</a>`;
+    return `<a class="sidebar-item sidebar-item-rich${active}${deprecated ? ' is-deprecated' : ''}" data-page="${esc(id)}" href="${href}">${icon ? `<span class="sidebar-item-icon">${icon}</span>` : ''}<span class="sidebar-item-label">${esc(label)}</span>${badges}</a>`;
   }
   function linkItem(item) {
     const icon = iconOf(item.icon);
@@ -233,7 +232,7 @@ export function buildSidebarHtml(config, draftIds = [], activePageId = null, exc
     if (rootItem) {
       const id = rootItem.id;
       const active = id === activePageId ? ' active' : '';
-      return `${icon ? `<span class="sidebar-item-icon">${icon}</span>` : ''}<a class="sidebar-item sidebar-group-root${active}" data-page="${esc(id)}" href="${esc(hrefFor(id))}"${sidebarClick(id)}>${esc(text)}</a>${badges}`;
+      return `${icon ? `<span class="sidebar-item-icon">${icon}</span>` : ''}<a class="sidebar-item sidebar-group-root${active}" data-page="${esc(id)}" href="${esc(hrefFor(id))}">${esc(text)}</a>${badges}`;
     }
     if (!icon && !badges) return esc(text);
     return `${icon ? `<span class="sidebar-item-icon">${icon}</span>` : ''}<span class="sidebar-group-label">${esc(text)}</span>${badges}`;

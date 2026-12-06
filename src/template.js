@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { cspOptions, addContentSecurityPolicy } from './csp.js';
 import { createHash } from 'node:crypto';
 import { buildComponents, buildComponentChunks, chunksForHtml } from './components/index.js';
 import { codePreUpgradeCss } from './components/code.js';
@@ -438,7 +439,9 @@ ${pdfManifest ? `<script>window.__DOCSLIT_PDF__ = ${JSON.stringify(pdfManifest)}
   // Preload the families this page uses so they download in parallel with the core.
   const preloads = chunksForHtml(page, _componentTagChunks())
     .map((c) => `<link rel="modulepreload" href="${assetPrefix}${_asset(`docslit-c-${c}.js`)}">`).join('\n');
-  return page.replace('<!--docslit-preload-->', preloads);
+  const out = page.replace('<!--docslit-preload-->', preloads);
+  const csp = cspOptions(config.build?.csp);
+  return csp ? addContentSecurityPolicy(out, csp) : out;
 }
 
 let _tagChunksCache = null;
@@ -651,7 +654,7 @@ async function buildAnnouncementChrome({ config, versionConfig, currentVersion, 
   const type = escHtml(announcement.type || 'neutral');
   const dismissible = announcement.dismissible !== false;
   const dismissBtn = dismissible
-    ? `<button class="announcement-dismiss" type="button" aria-label="Dismiss announcement"${offline ? '' : ' onclick="dismissAnnouncement()"'}>✕</button>`
+    ? `<button class="announcement-dismiss" type="button" aria-label="Dismiss announcement">✕</button>`
     : '';
 
   const head = `<script>(function(){try{if(localStorage.getItem('docslit-announcement')===${JSON.stringify(hash)})document.documentElement.classList.add('announcement-dismissed');}catch(e){}})();</script>`;
@@ -728,13 +731,9 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   if (hybridLinks) {
     const showApi = hybridLinks.initialMode !== 'api' ? '' : ' style="display:none"';
     const showDocs = hybridLinks.initialMode === 'api' ? '' : ' style="display:none"';
-    const modeClick = offline ? '' : ` onclick="loadPage('${escHtml(hybridLinks.apiPage)}');return false;"`;
-    const modeClick2 = offline ? '' : ` onclick="loadPage('${escHtml(hybridLinks.docsPage)}');return false;"`;
-    modeLinksHtml = `<a id="nav-api-link" class="nav-mode-link" data-page="${escHtml(hybridLinks.apiPage)}" href="${escHtml(pageHref(hybridLinks.apiPage))}"${modeClick}${showApi}>API Reference</a>` +
-      `<a id="nav-docs-link" class="nav-mode-link" data-page="${escHtml(hybridLinks.docsPage)}" href="${escHtml(pageHref(hybridLinks.docsPage))}"${modeClick2}${showDocs}>Documentation</a>`;
+    modeLinksHtml = `<a id="nav-api-link" class="nav-mode-link" data-page="${escHtml(hybridLinks.apiPage)}" href="${escHtml(pageHref(hybridLinks.apiPage))}"${showApi}>API Reference</a>` +
+      `<a id="nav-docs-link" class="nav-mode-link" data-page="${escHtml(hybridLinks.docsPage)}" href="${escHtml(pageHref(hybridLinks.docsPage))}"${showDocs}>Documentation</a>`;
   }
-  const searchClick = offline ? '' : ' onclick="openSearch()"';
-  const themeClick = offline ? '' : ' onclick="toggleTheme()"';
   return `<a class="skip-link" href="#docs-content">Skip to content</a>
 <nav class="nav" data-layout-item="topbar">
   <div class="nav-left">
@@ -749,17 +748,17 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   <div class="nav-links">
     ${modeLinksHtml}
     ${navbarLinks}
-    ${searchEnabled ? `<button class="search-trigger" data-layout-item="search-entry"${searchClick} id="search-trigger" title="Search (⌘K)">
+    ${searchEnabled ? `<button class="search-trigger" data-layout-item="search-entry" id="search-trigger" title="Search (⌘K)">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
       <span class="search-trigger-text">Search…</span>
       <span class="search-trigger-kbd"><kbd>⌘</kbd><kbd>K</kbd></span>
     </button>` : ''}
     ${localeSwitcher}
     ${versionSelectorHtml}
-    <button class="a11y-btn" id="a11y-btn"${offline ? '' : ' onclick="toggleA11yPanel()"'} aria-label="Accessibility settings">
+    <button class="a11y-btn" id="a11y-btn" aria-label="Accessibility settings">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4" r="2"/><path d="M4 8l4.5 1.5M19.5 8L15 9.5"/><path d="M8.5 9.5L12 12l3.5-2.5"/><path d="M12 12v4"/><path d="M9 20l3-4 3 4"/></svg>
     </button>
-    <button class="theme-btn" id="theme-btn" data-component-name="theme-toggle"${themeClick} aria-label="Toggle theme"></button>
+    <button class="theme-btn" id="theme-btn" data-component-name="theme-toggle" aria-label="Toggle theme"></button>
     ${navbarCta}
   </div>
 </nav>
@@ -767,33 +766,33 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   <div class="a11y-header">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4" r="2"/><path d="M4 8l4.5 1.5M19.5 8L15 9.5"/><path d="M8.5 9.5L12 12l3.5-2.5"/><path d="M12 12v4"/><path d="M9 20l3-4 3 4"/></svg>
     <span class="a11y-title">Accessibility</span>
-    <button class="a11y-close"${offline ? '' : ' onclick="closeA11yPanel()"'} aria-label="Close accessibility settings">&times;</button>
+    <button class="a11y-close" aria-label="Close accessibility settings">&times;</button>
   </div>
   <div class="a11y-row">
     <span class="a11y-row-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><text x="6" y="18" font-size="16" fill="currentColor" stroke="none" font-weight="600" font-family="serif">T</text></svg></span>
     <span class="a11y-row-label">Text Size</span>
     <div class="a11y-size-controls">
-      <button class="a11y-size-btn"${offline ? '' : ' onclick="a11yTextSize(-1)"'} aria-label="Decrease text size">&minus;</button>
+      <button class="a11y-size-btn" aria-label="Decrease text size">&minus;</button>
       <span class="a11y-size-value" id="a11y-size-value">0</span>
-      <button class="a11y-size-btn"${offline ? '' : ' onclick="a11yTextSize(1)"'} aria-label="Increase text size">+</button>
+      <button class="a11y-size-btn" aria-label="Increase text size">+</button>
     </div>
   </div>
-  <div class="a11y-row a11y-toggle-row" data-a11y="contrast"${offline ? '' : ' onclick="a11yToggle(\'contrast\')"'}>
+  <div class="a11y-row a11y-toggle-row" data-a11y="contrast">
     <span class="a11y-row-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20z" fill="currentColor"/></svg></span>
     <span class="a11y-row-label">High Contrast</span>
     <span class="a11y-toggle-label" id="a11y-contrast-label">Off</span>
   </div>
-  <div class="a11y-row a11y-toggle-row" data-a11y="grayscale"${offline ? '' : ' onclick="a11yToggle(\'grayscale\')"'}>
+  <div class="a11y-row a11y-toggle-row" data-a11y="grayscale">
     <span class="a11y-row-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="10"/></svg></span>
     <span class="a11y-row-label">Grayscale</span>
     <span class="a11y-toggle-label" id="a11y-grayscale-label">Off</span>
   </div>
-  <div class="a11y-row a11y-toggle-row" data-a11y="underline"${offline ? '' : ' onclick="a11yToggle(\'underline\')"'}>
+  <div class="a11y-row a11y-toggle-row" data-a11y="underline">
     <span class="a11y-row-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3v7a6 6 0 0 0 12 0V3"/><line x1="4" y1="21" x2="20" y2="21"/></svg></span>
     <span class="a11y-row-label">Underline Links</span>
     <span class="a11y-toggle-label" id="a11y-underline-label">Off</span>
   </div>
-  <button class="a11y-reset"${offline ? '' : ' onclick="a11yReset()"'}>
+  <button class="a11y-reset">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
     Reset Settings
   </button>
@@ -801,13 +800,11 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
 }
 
 function buildSearchOverlayHtml(offline = false) {
-  const overlayClick = offline ? '' : ' onclick="handleOverlayClick(event)"';
-  const inputHandlers = offline ? '' : ' oninput="handleSearchInput(this.value)" onkeydown="handleSearchKey(event)"';
-  return `<div class="search-overlay" id="search-overlay"${overlayClick}>
+  return `<div class="search-overlay" id="search-overlay">
   <div class="search-modal" role="dialog" aria-modal="true" aria-label="Search documentation">
     <div class="search-input-wrap">
       <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input class="search-input" id="search-input" type="text" placeholder="Search docs…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant=""${inputHandlers}>
+      <input class="search-input" id="search-input" type="text" placeholder="Search docs…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant="">
       <div class="search-kbd"><kbd>Esc</kbd></div>
     </div>
     <div class="search-results" id="search-results" role="listbox" aria-label="Search results"></div>
@@ -833,16 +830,14 @@ function buildMainLayoutHtml(sidebarHtml, siteTitle, contentHtml, breadcrumbText
   } else {
     sidebarContent = sidebarHtml;
   }
-  const filterHandlers = offline ? '' : ' oninput="_filterSidebar(this.value)" onkeydown="_filterKey(event)"';
-  const clearClick = offline ? '' : ' onclick="_clearSidebarFilter()"';
   return `<div class="docs-page"${pageAttrs ? ` ${pageAttrs}` : ''}>
   <div class="docs-layout">
     <aside class="docs-sidebar" id="docs-sidebar" data-layout-item="sidebar">
       ${sidebarTabsHtml}${mobileExtras}
       <div class="sidebar-filter-wrap">
         <svg class="sidebar-filter-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-        <input class="sidebar-filter" id="sidebar-filter" type="text" placeholder="Filter pages…" autocomplete="off" spellcheck="false"${filterHandlers}>
-        <button class="sidebar-filter-clear" id="sidebar-filter-clear"${clearClick} aria-label="Clear filter">
+        <input class="sidebar-filter" id="sidebar-filter" type="text" placeholder="Filter pages…" autocomplete="off" spellcheck="false">
+        <button class="sidebar-filter-clear" id="sidebar-filter-clear" aria-label="Clear filter">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
@@ -868,90 +863,60 @@ function buildMainLayoutHtml(sidebarHtml, siteTitle, contentHtml, breadcrumbText
 
 function buildEventDelegation() {
   return `
-// ── EVENT DELEGATION (offline CSP-safe) ──────────────────────────────────
+// ── EVENT DELEGATION ──────────────────────────────────────────────────────
+// Pages carry no inline event handlers (onclick=…), so a Content-Security-Policy without
+// 'unsafe-inline' can run them (see build.csp); the chrome is wired here instead.
 (function() {
-  var sidebar = document.getElementById('sidebar-scroll');
-  if (sidebar) sidebar.addEventListener('click', function(e) {
-    var el = e.target.closest('.sidebar-item');
-    if (!el) return;
-    e.preventDefault();
-    loadPage(el.dataset.page, el);
-    if (window.innerWidth <= 1024) closeSidebar();
-  });
-
-  var menuBtn = document.getElementById('nav-menu-btn');
-  if (menuBtn) menuBtn.addEventListener('click', function() { openSidebar(); });
-
-  var sidebarOverlay = document.getElementById('sidebar-overlay');
-  if (sidebarOverlay) sidebarOverlay.addEventListener('click', function() { closeSidebar(); });
-
-  var apiLink = document.getElementById('nav-api-link');
-  if (apiLink) apiLink.addEventListener('click', function(e) { e.preventDefault(); loadPage(this.dataset.page); });
-  var docsLink = document.getElementById('nav-docs-link');
-  if (docsLink) docsLink.addEventListener('click', function(e) { e.preventDefault(); loadPage(this.dataset.page); });
-
-  var searchTrigger = document.getElementById('search-trigger');
-  if (searchTrigger) searchTrigger.addEventListener('click', function() { openSearch(); });
-
-  var themeBtn = document.getElementById('theme-btn');
-  if (themeBtn) themeBtn.addEventListener('click', function() { toggleTheme(); });
-
-  var searchOverlay = document.getElementById('search-overlay');
-  if (searchOverlay) searchOverlay.addEventListener('click', function(e) { handleOverlayClick(e); });
-
-  var searchInput = document.getElementById('search-input');
-  if (searchInput) {
-    searchInput.addEventListener('input', function() { handleSearchInput(this.value); });
-    searchInput.addEventListener('keydown', function(e) { handleSearchKey(e); });
-  }
-
-  var filterInput = document.getElementById('sidebar-filter');
-  if (filterInput) {
-    filterInput.addEventListener('input', function() { _filterSidebar(this.value); });
-    filterInput.addEventListener('keydown', function(e) { _filterKey(e); });
-  }
-
-  var filterClear = document.getElementById('sidebar-filter-clear');
-  if (filterClear) filterClear.addEventListener('click', function() { _clearSidebarFilter(); });
-
-  var vsel = document.getElementById('version-select');
-  if (vsel) vsel.addEventListener('change', function() { switchVersion(this.value); });
-
-  var content = document.getElementById('docs-content');
-  if (content) content.addEventListener('click', function(e) {
-    var navBtn = e.target.closest('.page-nav-btn');
-    if (navBtn) {
+  function plainClick(e) { return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey; }
+  document.addEventListener('click', function(e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var page = t.closest('.sidebar-item[data-page], .page-nav-btn[data-page], .nav-mode-link[data-page]');
+    if (page) {
+      if (!plainClick(e)) return;
       e.preventDefault();
-      loadPage(navBtn.dataset.page);
-      if (window.innerWidth <= 1024) closeSidebar();
+      loadPage(page.dataset.page, page.classList.contains('nav-mode-link') ? undefined : page);
+      if (!page.classList.contains('nav-mode-link') && window.innerWidth <= 1024) closeSidebar();
       return;
     }
-    var metaBtn = e.target.closest('.meta-btn');
-    if (metaBtn && !metaBtn.closest('.copy-page-menu')) {
-      var title = metaBtn.getAttribute('title') || '';
-      if (title.indexOf('Save') >= 0) printPage();
-      return;
-    }
-    var notFoundBtn = e.target.closest('.not-found-btn');
+    var act = t.closest('[data-dl-action]');
+    if (act && act.getAttribute('data-dl-action') === 'print') { closePdfMenu(); printPage(); return; }
+    var pdf = t.closest('.pdf-menu-btn');
+    if (pdf) { togglePdfMenu(e); return; }
+    if (t.closest('#search-trigger')) { openSearch(); return; }
+    if (t.closest('#theme-btn')) { toggleTheme(); return; }
+    if (t.closest('.announcement-dismiss')) { if (window.dismissAnnouncement) window.dismissAnnouncement(); return; }
+    if (t.closest('#sidebar-filter-clear')) { _clearSidebarFilter(); return; }
+    var notFoundBtn = t.closest('.not-found-btn');
     if (notFoundBtn) {
       e.preventDefault();
       if (notFoundBtn.classList.contains('not-found-btn-alt')) { openSearch(); }
       else { var f = document.querySelector('.sidebar-item'); if (f) loadPage(f.dataset.page, f); }
       return;
     }
+    var item = t.closest('#search-results .search-item');
+    if (item) { selectSearchItem(item); return; }
+    if (t.id === 'search-overlay') handleOverlayClick(e);
   });
-
-  var searchResults = document.getElementById('search-results');
-  if (searchResults) {
-    searchResults.addEventListener('click', function(e) {
-      var item = e.target.closest('.search-item');
-      if (item) selectSearchItem(item);
-    });
-    searchResults.addEventListener('mouseover', function(e) {
-      var item = e.target.closest('.search-item');
-      if (item && item.dataset.idx != null) { _searchActive = parseInt(item.dataset.idx, 10); _updateActive(); }
-    });
-  }
+  document.addEventListener('mouseover', function(e) {
+    var item = e.target && e.target.closest ? e.target.closest('#search-results .search-item') : null;
+    if (item && item.dataset.idx != null && typeof _updateActive === 'function') { _searchActive = parseInt(item.dataset.idx, 10); _updateActive(); }
+  });
+  document.addEventListener('input', function(e) {
+    var t = e.target;
+    if (t.id === 'search-input') handleSearchInput(t.value);
+    else if (t.id === 'sidebar-filter') _filterSidebar(t.value);
+  });
+  document.addEventListener('keydown', function(e) {
+    var t = e.target;
+    if (t.id === 'search-input') handleSearchKey(e);
+    else if (t.id === 'sidebar-filter') _filterKey(e);
+  });
+  document.addEventListener('change', function(e) {
+    var t = e.target;
+    if (t.id === 'version-select') switchVersion(t.value);
+    else if (t.classList && t.classList.contains('locale-switcher') && t.value) location.href = t.value;
+  });
 })();`;
 }
 
@@ -1456,8 +1421,8 @@ function _show404(id) {
     '<h1 class="not-found-title">Page not found</h1>' +
     '<p class="not-found-desc">The page' + (id ? ' <code>' + _escHtml(id) + '</code>' : '') + ' doesn\\u2019t exist or may have been moved.</p>' +
     '<div class="not-found-actions">' +
-    '<a class="not-found-btn" href="#"' + (_OFFLINE ? '' : ' onclick="var f=document.querySelector(\\'.sidebar-item\\');if(f)loadPage(f.dataset.page,f);return false;"') + '>Go to first page</a>' +
-    (document.getElementById('search-trigger') ? '<button class="not-found-btn not-found-btn-alt"' + (_OFFLINE ? '' : ' onclick="openSearch()"') + '>Search docs</button>' : '') +
+    '<a class="not-found-btn" href="#">Go to first page</a>' +
+    (document.getElementById('search-trigger') ? '<button class="not-found-btn not-found-btn-alt">Search docs</button>' : '') +
     '</div></div>';
 }
 
@@ -1512,13 +1477,13 @@ function _buildPrevNext(id) {
     const pid = _escHtml(prev.dataset.page);
     const phref = _escHtml(_OFFLINE ? '#' + prev.dataset.page : _docsBase() + prev.dataset.page);
     const ptxt = _escHtml(prev.textContent.trim());
-    h += '<a class="page-nav-btn" data-page="' + pid + '" href="' + phref + '"' + (_OFFLINE ? '' : ' onclick="loadPage(\\'' + pid + '\\',this);if(window.innerWidth<=1024)closeSidebar();return false;"') + '><span class="page-nav-label">← Previous</span><span class="page-nav-title">' + ptxt + '</span></a>';
+    h += '<a class="page-nav-btn" data-page="' + pid + '" href="' + phref + '"><span class="page-nav-label">← Previous</span><span class="page-nav-title">' + ptxt + '</span></a>';
   } else { h += '<span></span>'; }
   if (next) {
     const nid = _escHtml(next.dataset.page);
     const nhref = _escHtml(_OFFLINE ? '#' + next.dataset.page : _docsBase() + next.dataset.page);
     const ntxt = _escHtml(next.textContent.trim());
-    h += '<a class="page-nav-btn next" data-page="' + nid + '" href="' + nhref + '"' + (_OFFLINE ? '' : ' onclick="loadPage(\\'' + nid + '\\',this);if(window.innerWidth<=1024)closeSidebar();return false;"') + '><span class="page-nav-label">Next →</span><span class="page-nav-title">' + ntxt + '</span></a>';
+    h += '<a class="page-nav-btn next" data-page="' + nid + '" href="' + nhref + '"><span class="page-nav-label">Next →</span><span class="page-nav-title">' + ntxt + '</span></a>';
   } else { h += '<span></span>'; }
   h += '</nav>';
   return h;
@@ -1681,7 +1646,7 @@ function _pdfAssetHref(file) {
 }
 function _printPdfButton() {
   return '<span class="meta-sep">|</span>' +
-    '<button class="meta-btn"' + (_OFFLINE ? '' : ' onclick="printPage()"') + ' title="Save page as PDF"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Save as PDF</button>';
+    '<button class="meta-btn" data-dl-action="print" title="Save page as PDF"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Save as PDF</button>';
 }
 function _pdfDownloadButton(id) {
   var m = window.__DOCSLIT_PDF__;
@@ -1693,7 +1658,7 @@ function _pdfDownloadButton(id) {
       if (m.chapters[i].id === chapterId) { chapter = m.chapters[i]; break; }
     }
   }
-  var items = '<button type="button" class="pdf-menu-item" role="menuitem" onclick="printPage();closePdfMenu()">This page as PDF</button>';
+  var items = '<button type="button" class="pdf-menu-item" role="menuitem" data-dl-action="print">This page as PDF</button>';
   if (chapter) {
     items += '<a class="pdf-menu-item" role="menuitem" href="' + _escHtml(_pdfAssetHref(chapter.file)) + '" download>Download this chapter as PDF</a>';
   }
@@ -1701,7 +1666,7 @@ function _pdfDownloadButton(id) {
     items += '<a class="pdf-menu-item" role="menuitem" href="' + _escHtml(_pdfAssetHref(m.fullManual.file)) + '" download>Download full documentation</a>';
   }
   return '<span class="meta-sep">|</span><div class="pdf-menu">' +
-    '<button type="button" class="meta-btn pdf-menu-btn" onclick="togglePdfMenu(event)" aria-haspopup="true" aria-expanded="false" title="Download PDF">' +
+    '<button type="button" class="meta-btn pdf-menu-btn" aria-haspopup="true" aria-expanded="false" title="Download PDF">' +
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Download PDF <span class="pdf-menu-chevron" aria-hidden="true">▾</span></button>' +
     '<div class="pdf-menu-dropdown" role="menu" hidden>' + items + '</div></div>';
 }
@@ -1764,7 +1729,8 @@ function printPage() {
 }
 function togglePdfMenu(e) {
   e.stopPropagation();
-  var menu = e.currentTarget.closest('.pdf-menu');
+  var src = e.currentTarget && e.currentTarget.closest ? e.currentTarget : e.target;
+  var menu = src.closest('.pdf-menu');
   if (!menu) return;
   var dd = menu.querySelector('.pdf-menu-dropdown');
   var btn = menu.querySelector('.pdf-menu-btn');
@@ -1815,7 +1781,12 @@ async function copyMcpCommand() {
     }
   } catch(e) { console.error('Copy failed', e); }
 }
-document.addEventListener('click', function(e) { if (e && e.__dlKeepMenus) return; closePdfMenu(); closeCopyMenu(); });
+document.addEventListener('click', function(e) {
+  if (e && e.__dlKeepMenus) return;
+  // The PDF button toggles its own menu (event delegation, below).
+  if (e && e.target && e.target.closest && e.target.closest('.pdf-menu-btn')) { closeCopyMenu(); return; }
+  closePdfMenu(); closeCopyMenu();
+});
 window.copyMd = copyMd;
 window.viewMd = viewMd;
 window.toggleCopyMenu = toggleCopyMenu;
@@ -1827,7 +1798,7 @@ window.closePdfMenu = closePdfMenu;
 window._filterSidebar = _filterSidebar;
 window._filterKey = _filterKey;
 window._clearSidebarFilter = _clearSidebarFilter;
-${offline ? buildEventDelegation() : ''}`;
+${buildEventDelegation()}`;
 }
 
 
@@ -1839,18 +1810,18 @@ function pdfAssetHref(assetPrefix, file) {
 
 function pdfButtons(id, pdfManifest, assetPrefix = '') {
   if (!pdfManifest) {
-    return `<span class="meta-sep">|</span><button class="meta-btn" onclick="printPage()" title="Save page as PDF">${PDF_DOC_ICON} Save as PDF</button>`;
+    return `<span class="meta-sep">|</span><button class="meta-btn" data-dl-action="print" title="Save page as PDF">${PDF_DOC_ICON} Save as PDF</button>`;
   }
   const chapterId = pdfManifest.pageToChapter?.[id];
   const chapter = chapterId ? pdfManifest.chapters?.find((c) => c.id === chapterId) : null;
-  let items = '<button type="button" class="pdf-menu-item" role="menuitem" onclick="printPage();closePdfMenu()">This page as PDF</button>';
+  let items = '<button type="button" class="pdf-menu-item" role="menuitem" data-dl-action="print">This page as PDF</button>';
   if (chapter) {
     items += `<a class="pdf-menu-item" role="menuitem" href="${escHtml(pdfAssetHref(assetPrefix, chapter.file))}" download>Download this chapter as PDF</a>`;
   }
   if (pdfManifest.fullManual) {
     items += `<a class="pdf-menu-item" role="menuitem" href="${escHtml(pdfAssetHref(assetPrefix, pdfManifest.fullManual.file))}" download>Download full documentation</a>`;
   }
-  return `<span class="meta-sep">|</span><div class="pdf-menu"><button type="button" class="meta-btn pdf-menu-btn" onclick="togglePdfMenu(event)" aria-haspopup="true" aria-expanded="false" title="Download PDF">${PDF_DOC_ICON} Download PDF <span class="pdf-menu-chevron" aria-hidden="true">▾</span></button><div class="pdf-menu-dropdown" role="menu" hidden>${items}</div></div>`;
+  return `<span class="meta-sep">|</span><div class="pdf-menu"><button type="button" class="meta-btn pdf-menu-btn" aria-haspopup="true" aria-expanded="false" title="Download PDF">${PDF_DOC_ICON} Download PDF <span class="pdf-menu-chevron" aria-hidden="true">▾</span></button><div class="pdf-menu-dropdown" role="menu" hidden>${items}</div></div>`;
 }
 
 function mdButtons(config, meta, id, pdfManifest = null, assetPrefix = '', siteUrl = '', hrefPrefix = '') {
@@ -1888,8 +1859,7 @@ function buildApiSidebarHtml(specData, activePageId, apiMeta, offline = false, h
     const activeClass = pageId === activePageId ? ' active' : '';
     const methodClass = ep.method.toLowerCase();
     const label = ep.summary || ep.path;
-    const click = offline ? '' : ` onclick="loadPage('${escHtml(pageId)}',this);if(window.innerWidth<=1024)closeSidebar();return false;"`;
-    return `<a class="sidebar-item api-nav-item${activeClass}" data-page="${escHtml(pageId)}" href="${escHtml(hrefFor(pageId))}"${click}><span class="api-nav-label">${escHtml(label)}</span><span class="method-badge ${methodClass}">${ep.method}</span></a>`;
+    return `<a class="sidebar-item api-nav-item${activeClass}" data-page="${escHtml(pageId)}" href="${escHtml(hrefFor(pageId))}"><span class="api-nav-label">${escHtml(label)}</span><span class="method-badge ${methodClass}">${ep.method}</span></a>`;
   }
 
   function renderTagSection(tagName) {
@@ -1945,8 +1915,7 @@ function buildVersionSelector(versionConfig, currentVersion, offline = false) {
     const selected = v.version === currentVersion ? ' selected' : '';
     return `<option value="${escHtml(v.version)}"${selected}>${label}</option>`;
   }).join('');
-  const changeHandler = offline ? '' : ' onchange="switchVersion(this.value)"';
-  return `<select class="version-select" id="version-select"${changeHandler} aria-label="Documentation version">${options}</select>`;
+  return `<select class="version-select" id="version-select" aria-label="Documentation version">${options}</select>`;
 }
 
 function escHtml(s) {
@@ -1975,8 +1944,7 @@ const _apiIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" st
 const _docsIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>';
 
 function buildSidebarModeLink(targetPageId, label, icon, offline = false, hrefFor = (id) => id) {
-  const click = offline ? '' : ` onclick="loadPage('${escHtml(targetPageId)}',this);if(window.innerWidth<=1024)closeSidebar();return false;"`;
-  return `<div class="sidebar-mode-link"><a class="sidebar-item sidebar-mode-item" data-page="${escHtml(targetPageId)}" href="${escHtml(hrefFor(targetPageId))}"${click}>${icon} ${escHtml(label)}</a></div>`;
+  return `<div class="sidebar-mode-link"><a class="sidebar-item sidebar-mode-item" data-page="${escHtml(targetPageId)}" href="${escHtml(hrefFor(targetPageId))}">${icon} ${escHtml(label)}</a></div>`;
 }
 
 function buildWsScript(port) {
@@ -2458,7 +2426,7 @@ function _trapFocus(e) {
 }
 
 function handleOverlayClick(e) {
-  if (e.target === e.currentTarget) closeSearch();
+  if (e.target && e.target.id === 'search-overlay') closeSearch();
 }
 
 function _quickAccessItems() {
@@ -2496,7 +2464,7 @@ function _renderDefaultResults() {
 function _renderItem(item, idx) {
   var label = item.section ? (_esc(item.pageTitle || item.title) + ' → ' + _esc(item.section)) : _esc(item.title);
   var desc = item.section ? '' : (item.desc ? '<div class="search-item-desc">' + _esc(item.desc) + '</div>' : '');
-  return '<div class="search-item" id="search-opt-' + idx + '" role="option" data-idx="' + idx + '" data-id="' + _esc(item.id) + '"' + (_OFFLINE ? '' : ' onclick="selectSearchItem(this)" onmouseenter="_searchActive=' + idx + ';_updateActive()"') + '>' +
+  return '<div class="search-item" id="search-opt-' + idx + '" role="option" data-idx="' + idx + '" data-id="' + _esc(item.id) + '">' +
     '<div class="search-item-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>' +
     '<div class="search-item-text"><div class="search-item-title">' + label + '</div>' +
     desc +
@@ -2508,7 +2476,7 @@ function _renderItem(item, idx) {
 function _renderItemHl(item, idx, query) {
   var title = item.section ? ((item.pageTitle || '') + ' → ' + item.section) : item.title;
   var desc = item.section ? '' : (item.desc ? '<div class="search-item-desc">' + _highlight(item.desc, query) + '</div>' : '');
-  return '<div class="search-item" id="search-opt-' + idx + '" role="option" data-idx="' + idx + '" data-id="' + _esc(item.id) + '"' + (_OFFLINE ? '' : ' onclick="selectSearchItem(this)" onmouseenter="_searchActive=' + idx + ';_updateActive()"') + '>' +
+  return '<div class="search-item" id="search-opt-' + idx + '" role="option" data-idx="' + idx + '" data-id="' + _esc(item.id) + '">' +
     '<div class="search-item-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>' +
     '<div class="search-item-text"><div class="search-item-title">' + _highlight(title, query) + '</div>' +
     desc +
@@ -2948,13 +2916,13 @@ document.addEventListener('click', function(e) {
     closeA11yPanel();
     return;
   }
-  if (btn && (e.target === btn || btn.contains(e.target)) && _OFFLINE) { toggleA11yPanel(); return; }
+  if (btn && (e.target === btn || btn.contains(e.target))) { toggleA11yPanel(); return; }
   var t = e.target.closest ? e.target.closest('[data-a11y]') : null;
-  if (t && _OFFLINE) { a11yToggle(t.dataset.a11y); return; }
+  if (t) { a11yToggle(t.dataset.a11y); return; }
   var sizeBtn = e.target.closest ? e.target.closest('.a11y-size-btn') : null;
-  if (sizeBtn && _OFFLINE) { a11yTextSize(sizeBtn.textContent.trim() === '+' ? 1 : -1); return; }
-  if (e.target.closest && e.target.closest('.a11y-close') && _OFFLINE) { closeA11yPanel(); return; }
-  if (e.target.closest && e.target.closest('.a11y-reset') && _OFFLINE) { a11yReset(); return; }
+  if (sizeBtn) { a11yTextSize(sizeBtn.textContent.trim() === '+' ? 1 : -1); return; }
+  if (e.target.closest && e.target.closest('.a11y-close')) { closeA11yPanel(); return; }
+  if (e.target.closest && e.target.closest('.a11y-reset')) { a11yReset(); return; }
 });
 
 document.addEventListener('keydown', function(e) {

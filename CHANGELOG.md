@@ -18,6 +18,11 @@ All notable changes to docslit are listed here. Newest versions are at the top.
 - **Remote `$ref`s in OpenAPI specs are no longer downloaded.** References within the spec and to other local files work as before. A `$ref` to a URL now fails the build with instructions: bundle the spec into one file first (for example `npx @redocly/cli bundle openapi.yaml -o openapi.bundled.yaml`) and point `openapi` in `docslit.json` at the bundled file. `$ref` text inside example, default, const and enum values is now left as data instead of failing the build.
 - **OpenAPI overlay targets follow RFC 9535 JSONPath.** `[-1]` selects the last item (it used to select nothing), and a filter such as `[?@.required]` matches when the field exists, even if it is `false` (it used to require a truthy value). An overlay action with an invalid target is reported and skipped instead of stopping the build.
 
+### Security
+
+- **Content Security Policy.** Set `"build": { "csp": true }` to give every page a strict `script-src` policy: the site's own files, a SHA-256 hash for each inline script on the page, and the origins of external scripts the page links. No `'unsafe-inline'` is needed. Add origins that third-party scripts load from with `"csp": { "scriptSrc": [...] }`. See the README's Content Security Policy section.
+- **No inline event handlers.** Pages no longer use `onclick=` and similar attributes; the header, sidebar, search, accessibility panel, PDF menu, version and language pickers are wired by event delegation, as offline builds already were. As a side effect, Ctrl/Cmd-clicking a sidebar link or the previous/next buttons now opens the page in a new tab.
+
 ### Performance
 
 - **Long-lived caching for page assets.** Pages now load content-hashed copies of the stylesheet, scripts and Lit from a `docslit-assets/` folder (for example `docslit-assets/docslit-core.3f9a1c22b0.js`). A changed file always gets a new name, so the generated `_headers` (Netlify, Cloudflare Pages) and `vercel.json` tell browsers and CDNs to keep these files for a year without checking for updates. Returning visitors no longer revalidate every asset on every page. `docslit.css`, `docslit-app.js`, `docslit.js` and `docslit-vendor/` are still written under their usual names for anything that links them directly.
