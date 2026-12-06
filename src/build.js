@@ -15,7 +15,8 @@ import { writeUpdateFeeds } from './changelog.js';
 import { hasTabs, tabIdForPage, tabLandingId, walkPages, pageNavMeta, isNoindexMeta, isSearchableMeta, collectHiddenIds } from './navigation.js';
 import { pageClientInfo, withApiTab } from './nav-chrome.js';
 import { assetCacheVercelHeaders, assetCacheHeadersBlock } from './asset-cache.js';
-import { renderShell, renderPage, buildOfflineThemeInitFile, buildOfflineAppFile, isEsbuildAvailable, LIT_VENDOR_FILES, ASSET_DIR } from './template.js';
+import { prerenderComponents, ssrAvailable } from './ssr.js';
+import { renderShell, renderPage, buildOfflineThemeInitFile, buildOfflineAppFile, isEsbuildAvailable, LIT_VENDOR_FILES, ASSET_DIR, setPrerender } from './template.js';
 import * as yaml from 'js-yaml';
 import { skillsEnabled, writeSiteSkills, SKILLS_INDEX_PATH, SKILL_MD_PATH } from './site-skills.js';
 import { resolveSiteTheme } from './themes.js';
@@ -328,6 +329,19 @@ export async function build({
     console.log(`  ${pc.green('✓')} Loaded hooks from ${path.basename(hooks.file)}`);
   }
 
+  // Render presentational components into the page HTML (src/ssr.js). Offline sites load their
+  // pages through innerHTML from page scripts, so they keep rendering in the browser.
+  const prerenderWarned = new Set();
+  setPrerender(!buildOptions.offline && config.build?.prerender !== false && ssrAvailable()
+    ? (html, id) => prerenderComponents(html, {
+      onError: (tag, e) => {
+        if (prerenderWarned.has(tag)) return;
+        prerenderWarned.add(tag);
+        console.warn(`  ${pc.yellow('⚠')} ${tag} on ${id} renders in the browser instead (${e.message})`);
+      },
+    })
+    : null);
+
   if (pdfOptions.enabled && buildOptions.offline) {
     console.log(`  ${pc.yellow('⚠')} PDF generation skipped in offline mode (use a standard build with --pdf)\n`);
     pdfOptions.enabled = false;
@@ -427,6 +441,7 @@ export async function build({
   }
 
   if (!offline) await writeAssetCacheHeaders(outDir, basePath);
+  setPrerender(null);
 
   await shutdownOgImagePool();
   profiler.start('cleanup');

@@ -62,6 +62,22 @@ const ENTRIES = [
     format: 'iife',
     stdin: `import FS from 'flexsearch'; globalThis.FlexSearch = FS;`,
   },
+  // Build-time rendering (src/ssr.js): Lit's server renderer with its DOM shim, the same Lit it
+  // renders with, and parse5 to find components in page HTML. Node only; never sent to browsers.
+  {
+    entry: '@lit-labs/ssr',
+    out: 'lit-ssr.js',
+    platform: 'node',
+    conditions: ['node'],
+    // Lit's Node build installs the minimal DOM shim (HTMLElement, customElements) it needs;
+    // @lit-labs/ssr's full window shim would pull in node-fetch and is not used.
+    stdin: `export { render } from '@lit-labs/ssr/lib/render.js';
+export { collectResult } from '@lit-labs/ssr/lib/render-result.js';
+export { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
+export { LitElement, ReactiveElement, html, css, nothing, svg } from 'lit';
+export { unsafeHTML } from 'lit/directives/unsafe-html.js';
+export { parseFragment } from 'parse5';`,
+  },
 ];
 
 let ok = 0;
@@ -77,6 +93,8 @@ for (const item of ENTRIES) {
       },
       bundle: true,
       format: item.format || 'esm',
+      ...(item.platform ? { platform: item.platform } : {}),
+      ...(item.conditions ? { conditions: item.conditions } : {}),
       write: false,
       minify: true,
       legalComments: 'none',

@@ -33,6 +33,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 -------------------------------------------------------------------------------
 
+Lit SSR (@lit-labs/ssr), used at build time only
+https://github.com/lit/lit/tree/main/packages/labs/ssr
+Copyright 2019 Google LLC
+Licensed under the BSD 3-Clause License (same terms as Lit above).
+
+-------------------------------------------------------------------------------
+
+parse5, used at build time only
+https://github.com/inikulin/parse5
+Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
+Licensed under the MIT License
+https://opensource.org/licenses/MIT
+
+-------------------------------------------------------------------------------
+
 FlexSearch
 https://github.com/nextapps-de/flexsearch
 Copyright 2019-2024 Nextapps GmbH

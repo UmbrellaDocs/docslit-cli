@@ -77,6 +77,7 @@
     "@fontsource-variable/source-serif-4": "5.3.1",
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@fortawesome/fontawesome-free": "7.3.1",
+    "@lit-labs/ssr": "4.1.0",
     "@types/node": "25.9.9",
     "flexsearch": "0.8.212",
     "lit": "3.3.3",
@@ -102,6 +103,9 @@
     "esbuild": "0.28.2"
   },
   "overrides": {
-    "katex": "$katex"
+    "katex": "$katex",
+    "@lit-labs/ssr": {
+      "@types/node": "$@types/node"
+    }
   }
 }

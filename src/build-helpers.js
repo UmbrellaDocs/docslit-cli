@@ -163,7 +163,9 @@ export async function generateOgImagesForPages(jobs, { incremental = false, onOu
 let rendererFingerprint;
 async function getRendererFingerprint() {
   if (!rendererFingerprint) {
-    const files = ['template.js', 'build.js', 'build-helpers.js', 'build-options.js', 'sidebar.js', 'config.js', 'themes.js', 'agent-docs.js', 'site-config.js', 'i18n.js'];
+    // Pages carry build-time renders of the components (ssr.js), so their sources count too.
+    const files = ['template.js', 'build.js', 'build-helpers.js', 'build-options.js', 'sidebar.js', 'config.js', 'themes.js', 'agent-docs.js', 'site-config.js', 'i18n.js', 'ssr.js',
+      ...(await fs.readdir(new URL('./components/', import.meta.url))).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map((f) => `components/${f}`)];
     const contents = await Promise.all(files.map(file => fs.readFile(new URL(`./${file}`, import.meta.url), 'utf8')));
     rendererFingerprint = contentHash(contents.join('\0'));
   }

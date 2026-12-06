@@ -100,8 +100,8 @@ describe('deferred rendering of block components', () => {
     const { buildStylesFile } = await import('./template.js');
     const css = await buildStylesFile();
     expect(css).not.toMatch(/wc-[a-z-]+:not\(:defined\)(?!,\[data-dl-defer\])/);
-    expect(css).toContain('wc-code-block:is(:not(:defined),[data-dl-defer])');
-    expect(css).toContain('wc-callout:is(:not(:defined),[data-dl-defer])');
+    expect(css).toContain('wc-code-block:is(:not(:defined):not([data-dl-ssr]),[data-dl-defer])');
+    expect(css).toContain('wc-callout:is(:not(:defined):not([data-dl-ssr]),[data-dl-defer])');
   });
 
   it('renders components above a scroll target before measuring it', async () => {

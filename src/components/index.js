@@ -110,7 +110,9 @@ const _dlRequested = new Set();
 function _dlLoadFor(root) {
   if (!root || !root.querySelectorAll) return;
   const need = new Set();
-  const consider = (el) => { const c = _DL_CHUNKS[el.localName]; if (c && !_dlRequested.has(c) && !customElements.get(el.localName)) need.add(c); };
+  // Build-time renders (data-dl-ssr) need no module; inert shadow-root templates are attached first.
+  _dlAttachShadows(root.localName === 'template' ? null : root);
+  const consider = (el) => { const c = _DL_CHUNKS[el.localName]; if (c && !el.hasAttribute('data-dl-ssr') && !_dlRequested.has(c) && !customElements.get(el.localName)) need.add(c); };
   if (root.localName) consider(root);
   for (const el of root.querySelectorAll(':not(:defined)')) consider(el);
   for (const c of need) {
@@ -134,6 +136,7 @@ export { ${helpers.join(', ')} };
 /** Component families a page needs, from the wc-* tags in its HTML (for <link rel="modulepreload">). */
 export function chunksForHtml(html, tagChunks) {
   const out = new Set();
-  for (const m of String(html).matchAll(/<(wc-[a-z0-9-]+)/g)) if (tagChunks[m[1]]) out.add(tagChunks[m[1]]);
+  // Elements rendered at build time (data-dl-ssr) need no module.
+  for (const m of String(html).matchAll(/<(wc-[a-z0-9-]+)([^>]*)>/g)) if (tagChunks[m[1]] && !/\sdata-dl-ssr[\s>=]|\sdata-dl-ssr$/.test(m[2])) out.add(tagChunks[m[1]]);
   return [...out];
 }

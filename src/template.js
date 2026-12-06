@@ -260,6 +260,7 @@ ${appBlock}
 }
 
 export async function renderPage({ config: baseConfig, siteTheme = null, id, meta, html, draftPageIds = [], versionConfig = null, currentVersion = null, specData = null, apiMeta = null, pdfManifest = null, locale = null, ogImagePath = null, titleMap = null, navMeta = null, untranslated = false, translations = null, searchEnabled = true, llmsEnabled = baseConfig.build?.llmsTxt !== false }) {
+  if (_prerender) html = await _prerender(html, id);
   const config = withApiTab(baseConfig, !!specData);
   const basePath = normalizeBasePath(config.basePath);
   const i18n = getI18nConfig(config);
@@ -501,6 +502,10 @@ export function hashedAssetName(name, src) {
   const dot = base.lastIndexOf('.');
   return `${ASSET_DIR}/${base.slice(0, dot)}.${hash}${base.slice(dot)}`;
 }
+
+let _prerender = null;
+/** Set by static builds: async (html, pageId) => html with presentational components rendered (src/ssr.js). */
+export function setPrerender(fn) { _prerender = fn; }
 
 /** Set by the build (logical name -> hashed path); null restores the plain names. */
 export function setAssetNames(names) { _assetNames = names; }
@@ -2194,7 +2199,10 @@ async function loadPage(id, el) {
   var remoteDesc = doc.querySelector('meta[name="description"]');
   var metaDesc = document.querySelector('meta[name="description"]');
   if (metaDesc) metaDesc.setAttribute('content', remoteDesc ? remoteDesc.getAttribute('content') || '' : '');
-  content.innerHTML = remoteContent ? remoteContent.innerHTML : '';
+  // setHTMLUnsafe attaches the build-time shadow roots (<template shadowrootmode>); innerHTML
+  // leaves them inert, and the component loader attaches them.
+  if (content.setHTMLUnsafe) content.setHTMLUnsafe(remoteContent ? remoteContent.innerHTML : '');
+  else content.innerHTML = remoteContent ? remoteContent.innerHTML : '';
   _wrapTables(content);
   _decorateContent(content);
   buildToc(content);
@@ -2885,7 +2893,13 @@ window.a11yReset = a11yReset;
 `;
 }
 
+// Pre-upgrade rules (:not(:defined)) reserve space for components until their module loads.
+// Elements rendered at build time (data-dl-ssr) are already final, so the rules skip them.
 function buildStyles(resolvedTheme = null) {
+  return _buildStylesRaw(resolvedTheme).replace(/:not\(:defined\)/g, ':not(:defined):not([data-dl-ssr])');
+}
+
+function _buildStylesRaw(resolvedTheme = null) {
   const resolved = resolvedTheme ?? resolveSiteThemeSync(null);
   const themeCss = buildThemeCss(resolved, { all: Boolean(resolved.picker) });
   const themeFaces = themeFontFaces(resolved);
