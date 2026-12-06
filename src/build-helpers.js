@@ -10,6 +10,8 @@ import { getOpenAPIConfig } from './config.js';
 import { parseDoc } from './markdown.js';
 import { buildStylesFile, buildComponentFiles, buildAppFile, LIT_VENDOR_FILES, LIT_VENDOR_DIR, ASSET_DIR, hashedAssetName, setAssetNames } from './template.js';
 import { generateOgImages, ogColorsFromTheme } from './og-image.js';
+import { themeFontFiles, fontFaceCss, FONT_DIR } from './fonts.js';
+import { resolveSiteThemeSync } from './themes.js';
 import { isOgImageEnabled } from './build-options.js';
 import { pythonApiFingerprint } from './api-python/site.js';
 import { contentHash, pageCacheKey, readPageCache, writePageCache, readRenderedPageCache, writeRenderedPageCache } from './build-cache.js';
@@ -76,9 +78,23 @@ export async function buildSharedAssets({ minify, siteTheme, incremental }) {
     readLitVendor(),
   ]);
   const names = { ...componentFiles.names };
-  const files = { 'docslit.css': css, 'docslit-app.js': app, 'docslit.js': componentFiles.files['docslit.js'] };
+  const files = { 'docslit-app.js': app, 'docslit.js': componentFiles.files['docslit.js'] };
   for (const [rel, src] of Object.entries(componentFiles.files)) if (rel !== 'docslit.js') files[rel] = src;
-  for (const [logical, src] of [['docslit.css', css], ['docslit-app.js', app]]) {
+  // Self-hosted theme fonts sit next to the hashed stylesheet; the plain-named copy reaches them
+  // through docslit-assets/.
+  const faces = themeFontFiles(siteTheme ?? resolveSiteThemeSync(null));
+  let hashedCss = css;
+  files['docslit.css'] = css;
+  if (faces) {
+    await Promise.all([...new Set(faces.map((f) => f.file))].map(async (file) => {
+      const data = await fs.readFile(path.join(FONT_DIR, file));
+      names[`font:${file}`] = hashedAssetName(file, data);
+      files[names[`font:${file}`]] = data;
+    }));
+    hashedCss = `${css}\n${fontFaceCss(faces, (file) => names[`font:${file}`].slice(ASSET_DIR.length + 1))}`;
+    files['docslit.css'] = `${css}\n${fontFaceCss(faces, (file) => names[`font:${file}`])}`;
+  }
+  for (const [logical, src] of [['docslit.css', hashedCss], ['docslit-app.js', app]]) {
     names[logical] = hashedAssetName(logical, src);
     files[names[logical]] = src;
   }

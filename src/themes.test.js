@@ -412,8 +412,14 @@ describe('generated pages', () => {
       expect(html).toContain('color-scheme: dark');
       expect(html).toContain('--h1-size: 3rem');
     }
-    expect(await renderShell({ config: themed('tonal'), mode: 'dev', port: 3000 })).toContain('family=Roboto');
-    expect(await renderShell({ config: themed('default'), mode: 'dev', port: 3000 })).toContain('family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+    // Fonts are self-hosted: the dev server serves them from /vendor/fonts/, nothing from Google.
+    const tonal = await renderShell({ config: themed('tonal'), mode: 'dev', port: 3000 });
+    expect(tonal).toContain("font-family:'Roboto';");
+    expect(tonal).toContain('<link rel="preload" href="/vendor/fonts/roboto-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>');
+    expect(tonal).not.toContain('fonts.googleapis.com');
+    const plain = await renderShell({ config: themed('default'), mode: 'dev', port: 3000 });
+    expect(plain).toContain("font-family:'Inter';");
+    expect(plain).toContain("font-family:'JetBrains Mono';");
   });
   it('offline builds carry no remote font links but keep system fallbacks in every theme stack', async () => {
     const html = await renderShell({ config: themed('folio'), mode: 'static', offline: true });
@@ -440,7 +446,7 @@ describe('generated pages', () => {
     const on = await renderShell({ config: themed('frond', { themePicker: true }), mode: 'dev', port: 3000 });
     expect(on).toContain('id="dl-picker"');
     expect(on).toContain('data-theme-name="tonal"][data-theme="iris"]');
-    expect(on).toContain('family=Source+Serif+4');
+    expect(on).toContain("font-family:'Source Serif 4';");
   });
   it('static pages link the shared stylesheet that contains the theme', async () => {
     const css = await buildStylesFile({ siteTheme: resolveSiteThemeSync({ theme: 'ledger' }) });

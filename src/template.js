@@ -15,6 +15,7 @@ import { contextualItems, contextualItemsHtml, contextualMenuHtml, CONTEXTUAL_RU
 import { renderIcon } from './nav-icons.js';
 import { siteSkillName } from './site-skills.js';
 import { renderMarkdown } from './unified.js';
+import { criticalFontFile, themeFontFiles, fontFaceCss } from './fonts.js';
 import { extractUpdates } from './changelog.js';
 import { htmlUsesMath } from './math.js';
 import { buildThemePickerHtml } from './theme-picker.js';
@@ -221,7 +222,7 @@ ${htmlTag}
   ${announcementChrome.head}
   ${chrome.head}
   ${chrome.analytics}
-  ${buildFontLinks(resolvedTheme)}
+  ${buildFontLinks(resolvedTheme, offline, { mode })}
   ${stylesBlock}
   ${chrome.layoutStyle}
   ${chrome.cssLink}
@@ -395,7 +396,7 @@ ${htmlTag}
   ${chrome.head}
   ${chrome.analytics}
   <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
-  ${buildFontLinks(resolvedTheme)}
+  ${buildFontLinks(resolvedTheme, false, { assetPrefix })}
   <link rel="stylesheet" href="${assetPrefix}${_asset('docslit.css')}">
   ${htmlUsesMath(html) ? `<link rel="stylesheet" href="${assetPrefix}katex/katex.min.css">` : ''}
   ${chrome.layoutStyle}
@@ -600,8 +601,25 @@ function buildThemeInit(resolved = null) {
   return `<script>${buildThemeInitCode(resolved)}${buildA11yInitCode()}</script>`;
 }
 
-function buildFontLinks(resolved = null, offline = false) {
+/**
+ * Web fonts. Static pages preload the body font's Latin file; its @font-face rules are in the
+ * stylesheet (see build-helpers.js). The dev server serves the same files from /vendor/fonts/.
+ * Offline sites (file://, where browsers block local web fonts) and themes whose fonts are not
+ * self-hosted keep the non-blocking Google Fonts stylesheet.
+ */
+function buildFontLinks(resolved = null, offline = false, { mode = 'static', assetPrefix = '' } = {}) {
   if (offline) return '';
+  const critical = criticalFontFile(resolved);
+  if (critical && mode === 'dev') {
+    const preload = `<link rel="preload" href="/vendor/fonts/${critical}" as="font" type="font/woff2" crossorigin>`;
+    return `${preload}\n  <style>${fontFaceCss(themeFontFiles(resolved), (file) => `/vendor/fonts/${file}`)}</style>`;
+  }
+  const hashed = critical && _assetNames?.[`font:${critical}`];
+  if (hashed) return `<link rel="preload" href="${assetPrefix}${hashed}" as="font" type="font/woff2" crossorigin>`;
+  return buildGoogleFontLinks(resolved);
+}
+
+function buildGoogleFontLinks(resolved) {
   const href = themeGoogleFontsHref(resolved) || 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap';
   // Load the web-font stylesheet without blocking first paint: every theme ships
   // metric-matched fallback faces, so text renders at once and swaps in place.

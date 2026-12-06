@@ -38,12 +38,35 @@ describe('announcement banner', () => {
 });
 
 describe('web fonts', () => {
-  it('loads the Google Fonts stylesheet without blocking render', async () => {
-    const html = await renderShell({ config: { name: 'T', sidebar: [] }, mode: 'dev', port: 3000 });
+  const site = { config: { name: 'T', sidebar: [{ group: 'G', pages: ['a'] }] }, id: 'a', meta: { title: 'A' }, html: '<p>x</p>' };
+
+  it('static pages preload the self-hosted body font and load nothing from Google', async () => {
+    const { renderPage, setAssetNames } = await import('./template.js');
+    setAssetNames({ 'font:inter-latin-wght-normal.woff2': 'docslit-assets/inter-latin-wght-normal.abc.woff2' });
+    try {
+      const html = await renderPage(site);
+      expect(html).toContain('<link rel="preload" href="docslit-assets/inter-latin-wght-normal.abc.woff2" as="font" type="font/woff2" crossorigin>');
+      expect(html).not.toContain('fonts.googleapis.com');
+    } finally { setAssetNames(null); }
+  });
+
+  it('falls back to the non-blocking Google Fonts stylesheet when the fonts were not written', async () => {
+    const { renderPage } = await import('./template.js');
+    const html = await renderPage(site);
     expect(html).toMatch(/<link href="https:\/\/fonts\.googleapis\.com\/css2\?[^"]*" rel="stylesheet" media="print" onload="this\.media='all'">/);
     expect(html).toMatch(/<noscript><link href="https:\/\/fonts\.googleapis\.com\/css2\?[^"]*" rel="stylesheet"><\/noscript>/);
   });
 
+  it('every theme font is self-hosted', async () => {
+    const { THEMES } = await import('./theme-defs.js');
+    const { themeFontFiles, criticalFontFile } = await import('./fonts.js');
+    const { resolveSiteThemeSync } = await import('./themes.js');
+    for (const name of Object.keys(THEMES)) {
+      const resolved = resolveSiteThemeSync({ theme: name });
+      expect(themeFontFiles(resolved), name).not.toBeNull();
+      expect(criticalFontFile(resolved), name).toMatch(/-latin-wght-normal\.woff2$/);
+    }
+  });
 });
 
 describe('tables are wrapped at build time', () => {

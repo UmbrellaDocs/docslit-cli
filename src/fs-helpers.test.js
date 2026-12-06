@@ -324,7 +324,8 @@ describe('build filesystem behavior', () => {
     const entries = await Promise.all(files.map(async file => ({
       file, data: JSON.parse(await readFile(path.join(assetsDir, file), 'utf8')),
     })));
-    const cssFiles = entries.filter(entry => entry.data.code === currentCss);
+    // docslit.css is the cached minified stylesheet plus the self-hosted @font-face rules.
+    const cssFiles = entries.filter(entry => typeof entry.data.code === 'string' && entry.data.code.length > 1000 && currentCss.startsWith(entry.data.code));
     expect(cssFiles).toHaveLength(2);
     for (const { file } of cssFiles) await writeFile(path.join(assetsDir, file), '{');
     const { stderr } = await runBuild('different-esbuild-version');
