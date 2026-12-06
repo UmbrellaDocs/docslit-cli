@@ -61,8 +61,7 @@ export function buildLocaleSwitcherHtml({ i18n, currentLocale, basePath = '', pa
     const selected = loc === currentLocale ? ' selected' : '';
     return `<option value="${href}"${selected}>${label}</option>`;
   }).join('');
-  const onchange = offline ? '' : ' onchange="if(this.value)location.href=this.value"';
-  return `<select class="locale-switcher" aria-label="Language"${onchange}>${options}</select>`;
+  return `<select class="locale-switcher" aria-label="Language">${options}</select>`;
 }
 
 /**

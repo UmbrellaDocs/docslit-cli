@@ -100,6 +100,18 @@ describe('versioned build: generated mcp-server.js', () => {
     expect(await fs.pathExists(path.join(out, 'assets', 'pic.png'))).toBe(true);
   });
 
+  it('writes hashed assets into every version directory and caches each folder in _headers', async () => {
+    for (const v of ['2.0', '1.0']) {
+      const page = await fs.readFile(path.join(out, v, 'intro.html'), 'utf8');
+      for (const [, ref] of page.matchAll(/(?:href|src)="(docslit-assets\/[^"]+)"/g)) {
+        expect(await fs.pathExists(path.join(out, v, ref)), `${v}/${ref}`).toBe(true);
+      }
+    }
+    const headers = await fs.readFile(path.join(out, '_headers'), 'utf8');
+    expect(headers).toContain('/1.0/docslit-assets/*\n  Cache-Control: public, max-age=31536000, immutable\n');
+    expect(headers).toContain('/2.0/docslit-assets/*\n');
+  });
+
   it('copies the generated favicon into every version directory', async () => {
     const rootFavicon = await fs.readFile(path.join(out, 'favicon.svg'), 'utf8');
     for (const v of ['2.0', '1.0']) {
@@ -186,7 +198,9 @@ describe('unversioned build: sidebar_title, math warning, offline assets, mcp-se
       expect(await fs.pathExists(path.join(out, 'docslit-vendor', f)), f).toBe(true);
     }
     const html = await fs.readFile(path.join(out, 'auto', 'a.html'), 'utf8');
-    expect(html).toContain('"lit":"../docslit-vendor/lit.js"');
+    // Pages load a content-hashed copy of each bundle from docslit-assets/.
+    expect(html).toMatch(/"lit":"\.\.\/docslit-assets\/lit\.[0-9a-f]{10}\.js"/);
+    expect(html).toMatch(/"docslit-core":"\.\.\/docslit-assets\/docslit-core\.[0-9a-f]{10}\.js"/);
     expect(html).not.toContain('esm.sh');
   }, 60000);
 

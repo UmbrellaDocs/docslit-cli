@@ -33,6 +33,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 -------------------------------------------------------------------------------
 
+Lit SSR (@lit-labs/ssr), used at build time only
+https://github.com/lit/lit/tree/main/packages/labs/ssr
+Copyright 2019 Google LLC
+Licensed under the BSD 3-Clause License (same terms as Lit above).
+
+-------------------------------------------------------------------------------
+
+parse5, used at build time only
+https://github.com/inikulin/parse5
+Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
+Licensed under the MIT License
+https://opensource.org/licenses/MIT
+
+-------------------------------------------------------------------------------
+
 FlexSearch
 https://github.com/nextapps-de/flexsearch
 Copyright 2019-2024 Nextapps GmbH
@@ -46,6 +61,14 @@ https://katex.org
 Copyright (c) 2013-2020 Khan Academy and other contributors
 Licensed under the MIT License. KaTeX fonts are distributed under the SIL Open
 Font License 1.1 / MIT as described in the KaTeX repository.
+
+-------------------------------------------------------------------------------
+
+Theme web fonts (src/vendor/fonts/, shipped with built sites), packaged by
+Fontsource (https://fontsource.org): Inter, JetBrains Mono, Roboto, Roboto Mono,
+Source Serif 4, IBM Plex Sans and IBM Plex Mono. Each is licensed under the SIL
+Open Font License 1.1; the copyright notice and licence text for each family are
+in src/vendor/fonts/LICENSE-<family>.txt.
 
 -------------------------------------------------------------------------------
 

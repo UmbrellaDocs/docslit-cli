@@ -62,6 +62,22 @@ const ENTRIES = [
     format: 'iife',
     stdin: `import FS from 'flexsearch'; globalThis.FlexSearch = FS;`,
   },
+  // Build-time rendering (src/ssr.js): Lit's server renderer with its DOM shim, the same Lit it
+  // renders with, and parse5 to find components in page HTML. Node only; never sent to browsers.
+  {
+    entry: '@lit-labs/ssr',
+    out: 'lit-ssr.js',
+    platform: 'node',
+    conditions: ['node'],
+    // Lit's Node build installs the minimal DOM shim (HTMLElement, customElements) it needs;
+    // @lit-labs/ssr's full window shim would pull in node-fetch and is not used.
+    stdin: `export { render } from '@lit-labs/ssr/lib/render.js';
+export { collectResult } from '@lit-labs/ssr/lib/render-result.js';
+export { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
+export { LitElement, ReactiveElement, html, css, nothing, svg } from 'lit';
+export { unsafeHTML } from 'lit/directives/unsafe-html.js';
+export { parseFragment } from 'parse5';`,
+  },
 ];
 
 let ok = 0;
@@ -77,6 +93,8 @@ for (const item of ENTRIES) {
       },
       bundle: true,
       format: item.format || 'esm',
+      ...(item.platform ? { platform: item.platform } : {}),
+      ...(item.conditions ? { conditions: item.conditions } : {}),
       write: false,
       minify: true,
       legalComments: 'none',
@@ -94,3 +112,43 @@ for (const item of ENTRIES) {
 
 console.log(`\n  ${ok}/${ENTRIES.length} files saved to src/vendor/\n`);
 if (ok < ENTRIES.length) process.exit(1);
+
+// ── Web fonts ──────────────────────────────────────────────────────────────
+// The theme fonts, self-hosted from Fontsource (OFL-1.1) so published sites make no request to
+// Google Fonts. Each family keeps the name the themes use ('Inter', not 'Inter Variable'). Every
+// unicode-range subset is kept; browsers download only the subsets a page's text needs.
+const FONTS = [
+  { family: 'Inter', css: '@fontsource-variable/inter/wght.css' },
+  { family: 'JetBrains Mono', css: '@fontsource-variable/jetbrains-mono/wght.css' },
+  { family: 'Roboto', css: '@fontsource-variable/roboto/wght.css' },
+  { family: 'Roboto Mono', css: '@fontsource-variable/roboto-mono/wght.css' },
+  { family: 'Source Serif 4', css: '@fontsource-variable/source-serif-4/opsz.css' },
+  { family: 'IBM Plex Sans', css: '@fontsource-variable/ibm-plex-sans/wght.css' },
+  { family: 'IBM Plex Mono', css: ['@fontsource/ibm-plex-mono/400.css', '@fontsource/ibm-plex-mono/500.css', '@fontsource/ibm-plex-mono/600.css'] },
+];
+const FONT_DIR = path.join(VENDOR_DIR, 'fonts');
+await ensureDir(FONT_DIR);
+const manifest = {};
+let fontBytes = 0;
+for (const { family, css } of FONTS) {
+  manifest[family] = [];
+  for (const spec of [].concat(css)) {
+    const cssPath = path.join(ROOT, 'node_modules', spec);
+    const text = await fs.readFile(cssPath, 'utf8');
+    for (const [, body] of text.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+      const get = (prop) => body.match(new RegExp(`${prop}:\\s*([^;]+);`))?.[1].trim();
+      const file = body.match(/url\(\.\/files\/([^)]+\.woff2)\)/)?.[1];
+      if (!file || get('font-style') !== 'normal') continue;
+      const subset = file.match(/-(latin-ext|latin|cyrillic-ext|cyrillic|greek-ext|greek|vietnamese|math|symbols)-/)?.[1] || 'other';
+      await fs.copyFile(path.join(path.dirname(cssPath), 'files', file), path.join(FONT_DIR, file));
+      fontBytes += (await fs.stat(path.join(FONT_DIR, file))).size;
+      manifest[family].push({ file, weight: get('font-weight'), unicodeRange: get('unicode-range'), subset, variable: /woff2-variations/.test(body) });
+    }
+  }
+  if (!manifest[family].length) { console.error(`  ✗ no font files found for ${family}`); process.exit(1); }
+  // The OFL requires its text to travel with the fonts.
+  const pkgDir = path.join(ROOT, 'node_modules', [].concat(css)[0].split('/').slice(0, 2).join('/'));
+  await fs.copyFile(path.join(pkgDir, 'LICENSE'), path.join(FONT_DIR, `LICENSE-${family.replace(/\s+/g, '-')}.txt`));
+}
+await fs.writeFile(path.join(FONT_DIR, 'fonts.json'), JSON.stringify(manifest, null, 2) + '\n');
+console.log(`  ✓ ${Object.values(manifest).flat().length} font files for ${FONTS.length} families (${(fontBytes / 1024).toFixed(0)} KB) saved to src/vendor/fonts/\n`);

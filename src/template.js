@@ -1,4 +1,6 @@
 import { createRequire } from 'node:module';
+import { cspOptions, addContentSecurityPolicy } from './csp.js';
+import { createHash } from 'node:crypto';
 import { buildComponents, buildComponentChunks, chunksForHtml } from './components/index.js';
 import { codePreUpgradeCss } from './components/code.js';
 import { componentPageCss } from './components/page-css.js';
@@ -14,6 +16,7 @@ import { contextualItems, contextualItemsHtml, contextualMenuHtml, CONTEXTUAL_RU
 import { renderIcon } from './nav-icons.js';
 import { siteSkillName } from './site-skills.js';
 import { renderMarkdown } from './unified.js';
+import { criticalFontFile, themeFontFiles, fontFaceCss } from './fonts.js';
 import { extractUpdates } from './changelog.js';
 import { htmlUsesMath } from './math.js';
 import { buildThemePickerHtml } from './theme-picker.js';
@@ -69,6 +72,8 @@ async function _minify(code, loader, incremental) {
   return result.code;
 }
 const _minifyJS = (code, incremental = false) => _minify(code, 'js', incremental);
+/** Minify a classic app script (build-helpers: on-demand app hooks). */
+export const minifyScript = _minifyJS;
 const _minifyCSS = (code, incremental = false) => _minify(code, 'css', incremental);
 
 export async function renderShell({ config: baseConfig, siteTheme = null, mode = 'dev', port = 3000, out = 'dist', pagesData = null, offline = false, draftPageIds = [], versionConfig = null, currentVersion = null, searchIndex = null, minify = false, specData = null, apiMeta = null, vendorData = null, pdfManifest = null, locale = null, titleMap = null, navMeta = null }) {
@@ -220,7 +225,7 @@ ${htmlTag}
   ${announcementChrome.head}
   ${chrome.head}
   ${chrome.analytics}
-  ${buildFontLinks(resolvedTheme)}
+  ${buildFontLinks(resolvedTheme, offline, { mode })}
   ${stylesBlock}
   ${chrome.layoutStyle}
   ${chrome.cssLink}
@@ -257,7 +262,14 @@ ${appBlock}
 </html>`;
 }
 
+/** Whether a page has a component that upgrades in the browser (any wc-* tag not rendered at build time). */
+export function pageNeedsComponents(html) {
+  for (const m of String(html).matchAll(/<wc-[a-z0-9-]+([^>]*)>/g)) if (!/\sdata-dl-ssr(?=[\s=>\/]|$)/.test(m[1])) return true;
+  return false;
+}
+
 export async function renderPage({ config: baseConfig, siteTheme = null, id, meta, html, draftPageIds = [], versionConfig = null, currentVersion = null, specData = null, apiMeta = null, pdfManifest = null, locale = null, ogImagePath = null, titleMap = null, navMeta = null, untranslated = false, translations = null, searchEnabled = true, llmsEnabled = baseConfig.build?.llmsTxt !== false }) {
+  if (_prerender) html = await _prerender(html, id);
   const config = withApiTab(baseConfig, !!specData);
   const basePath = normalizeBasePath(config.basePath);
   const i18n = getI18nConfig(config);
@@ -394,8 +406,8 @@ ${htmlTag}
   ${chrome.head}
   ${chrome.analytics}
   <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
-  ${buildFontLinks(resolvedTheme)}
-  <link rel="stylesheet" href="${assetPrefix}docslit.css">
+  ${buildFontLinks(resolvedTheme, false, { assetPrefix })}
+  <link rel="stylesheet" href="${assetPrefix}${_asset('docslit.css')}">
   ${htmlUsesMath(html) ? `<link rel="stylesheet" href="${assetPrefix}katex/katex.min.css">` : ''}
   ${chrome.layoutStyle}
   ${chrome.cssLink}
@@ -425,15 +437,20 @@ ${pdfManifest ? `<script>window.__DOCSLIT_PDF__ = ${JSON.stringify(pdfManifest)}
 <script>window.__DOCSLIT_PAGE_ID__ = ${JSON.stringify(id)};</script>
 <script type="importmap">${importMap}</script>
 <!--docslit-preload-->
-<script type="module" src="${assetPrefix}docslit-core.js"></script>
-<script defer src="${assetPrefix}docslit-app.js"></script>
+<!--docslit-core-->
+<script defer src="${assetPrefix}${_asset('docslit-app.js')}"></script>
 </body>
 </html>`;
   // Static pages load the small core module, which imports each component family on demand.
-  // Preload the families this page uses so they download in parallel with the core.
+  // Preload the families this page uses so they download in parallel with the core. A page
+  // whose components were all rendered at build time loads neither the core nor Lit; the app
+  // script imports the core if client-side navigation brings in a component (_dlEnsureCore).
   const preloads = chunksForHtml(page, _componentTagChunks())
-    .map((c) => `<link rel="modulepreload" href="${assetPrefix}docslit-c-${c}.js">`).join('\n');
-  return page.replace('<!--docslit-preload-->', preloads);
+    .map((c) => `<link rel="modulepreload" href="${assetPrefix}${_asset(`docslit-c-${c}.js`)}">`).join('\n');
+  const core = pageNeedsComponents(page) ? `<script type="module" src="${assetPrefix}${_asset('docslit-core.js')}"></script>` : '';
+  const out = page.replace('<!--docslit-preload-->', preloads).replace('<!--docslit-core-->', core);
+  const csp = cspOptions(config.build?.csp);
+  return csp ? addContentSecurityPolicy(out, csp) : out;
 }
 
 let _tagChunksCache = null;
@@ -456,18 +473,63 @@ export async function buildComponentsFile(mode = 'static', { minify = false, inc
  * Component modules of a static build, keyed by file name: the full bundle (docslit.js, kept for
  * anything that loads it directly), the core module pages load (docslit-core.js) and one module
  * per component family (docslit-c-<family>.js). All are written next to each other.
+ * With hashed: true, the core and family modules are named by content hash under docslit-assets/
+ * and the result is { files: { relPath: source }, names: { 'docslit-core.js': relPath, ... } }.
  */
-export async function buildComponentFiles({ minify = false, incremental = false } = {}) {
-  const { core, chunks } = buildComponentChunks();
-  const entries = [['docslit.js', buildComponents()], ['docslit-core.js', core], ...Object.entries(chunks).map(([name, src]) => [`docslit-c-${name}.js`, src])];
-  const out = await Promise.all(entries.map(async ([file, src]) => [file, minify ? await _minifyJS(src, incremental) : src]));
-  return Object.fromEntries(out);
+export async function buildComponentFiles({ minify = false, incremental = false, hashed = false } = {}) {
+  const min = (src) => (minify ? _minifyJS(src, incremental) : src);
+  if (!hashed) {
+    const { core, chunks } = buildComponentChunks();
+    const entries = [['docslit.js', buildComponents()], ['docslit-core.js', core], ...Object.entries(chunks).map(([name, src]) => [`docslit-c-${name}.js`, src])];
+    const out = await Promise.all(entries.map(async ([file, src]) => [file, await min(src)]));
+    return Object.fromEntries(out);
+  }
+  // Family modules don't name the core (they import it through the import map), so hash them
+  // first, then build the core with their hashed names in its loader table.
+  const { chunks } = buildComponentChunks();
+  const files = { 'docslit.js': await min(buildComponents()) };
+  const names = {};
+  const chunkFiles = {};
+  await Promise.all(Object.entries(chunks).map(async ([name, src]) => {
+    const code = await min(src);
+    const rel = hashedAssetName(`docslit-c-${name}.js`, code);
+    names[`docslit-c-${name}.js`] = rel;
+    chunkFiles[name] = rel.slice(ASSET_DIR.length + 1);
+    files[rel] = code;
+  }));
+  const core = await min(buildComponentChunks(chunkFiles).core);
+  names['docslit-core.js'] = hashedAssetName('docslit-core.js', core);
+  files[names['docslit-core.js']] = core;
+  return { files, names };
 }
 
-export async function buildAppFile(mode = 'static', { minify = false, incremental = false } = {}) {
+// ── Hashed static assets ─────────────────────────────────────────────────────
+// Static pages load content-hashed copies of the shared assets from this folder, so hosts can
+// cache them for a year (Cache-Control: immutable): a changed file always gets a new name.
+export const ASSET_DIR = 'docslit-assets';
+let _assetNames = null;
+
+/** docslit-assets/<base>.<hash>.<ext> for a file's content. */
+export function hashedAssetName(name, src) {
+  const hash = createHash('sha256').update(src).digest('hex').slice(0, 10);
+  const base = name.slice(name.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return `${ASSET_DIR}/${base.slice(0, dot)}.${hash}${base.slice(dot)}`;
+}
+
+let _prerender = null;
+/** Set by static builds: async (html, pageId) => html with presentational components rendered (src/ssr.js). */
+export function setPrerender(fn) { _prerender = fn; }
+
+/** Set by the build (logical name -> hashed path); null restores the plain names. */
+export function setAssetNames(names) { _assetNames = names; }
+
+function _asset(name) { return _assetNames?.[name] || name; }
+
+export async function buildAppFile(mode = 'static', { minify = false, incremental = false, hooks = null } = {}) {
   const loaderScript = mode === 'dev' ? buildDevLoader() : buildStaticLoader();
   const wsScript = mode === 'dev' ? buildWsScript(3000) : '';
-  const raw = buildAppScript(mode, loaderScript, wsScript);
+  const raw = buildAppScript(mode, loaderScript, wsScript, false, hooks);
   return minify ? _minifyJS(raw, incremental) : raw;
 }
 
@@ -505,8 +567,10 @@ export function buildImportMap(mode, vendorData = null, assetPrefix = '') {
   for (const [key, file] of Object.entries(LIT_VENDOR_FILES)) {
     if (mode === 'dev') imports[key] = `/vendor/${file}`;
     else if (vendorData) imports[key] = 'data:text/javascript;base64,' + Buffer.from(vendorData[key]).toString('base64');
-    else imports[key] = `${assetPrefix || './'}${LIT_VENDOR_DIR}/${file}`;
+    else imports[key] = `${assetPrefix || './'}${_asset(`${LIT_VENDOR_DIR}/${file}`)}`;
   }
+  // Static family modules import the shared helpers as "docslit-core" (see components/index.js).
+  if (mode !== 'dev' && !vendorData) imports['docslit-core'] = `${assetPrefix || './'}${_asset('docslit-core.js')}`;
   return JSON.stringify({ imports });
 }
 
@@ -556,8 +620,25 @@ function buildThemeInit(resolved = null) {
   return `<script>${buildThemeInitCode(resolved)}${buildA11yInitCode()}</script>`;
 }
 
-function buildFontLinks(resolved = null, offline = false) {
+/**
+ * Web fonts. Static pages preload the body font's Latin file; its @font-face rules are in the
+ * stylesheet (see build-helpers.js). The dev server serves the same files from /vendor/fonts/.
+ * Offline sites (file://, where browsers block local web fonts) and themes whose fonts are not
+ * self-hosted keep the non-blocking Google Fonts stylesheet.
+ */
+function buildFontLinks(resolved = null, offline = false, { mode = 'static', assetPrefix = '' } = {}) {
   if (offline) return '';
+  const critical = criticalFontFile(resolved);
+  if (critical && mode === 'dev') {
+    const preload = `<link rel="preload" href="/vendor/fonts/${critical}" as="font" type="font/woff2" crossorigin>`;
+    return `${preload}\n  <style>${fontFaceCss(themeFontFiles(resolved), (file) => `/vendor/fonts/${file}`)}</style>`;
+  }
+  const hashed = critical && _assetNames?.[`font:${critical}`];
+  if (hashed) return `<link rel="preload" href="${assetPrefix}${hashed}" as="font" type="font/woff2" crossorigin>`;
+  return buildGoogleFontLinks(resolved);
+}
+
+function buildGoogleFontLinks(resolved) {
   const href = themeGoogleFontsHref(resolved) || 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap';
   // Load the web-font stylesheet without blocking first paint: every theme ships
   // metric-matched fallback faces, so text renders at once and swaps in place.
@@ -582,7 +663,7 @@ async function buildAnnouncementChrome({ config, versionConfig, currentVersion, 
   const type = escHtml(announcement.type || 'neutral');
   const dismissible = announcement.dismissible !== false;
   const dismissBtn = dismissible
-    ? `<button class="announcement-dismiss" type="button" aria-label="Dismiss announcement"${offline ? '' : ' onclick="dismissAnnouncement()"'}>✕</button>`
+    ? `<button class="announcement-dismiss" type="button" aria-label="Dismiss announcement">✕</button>`
     : '';
 
   const head = `<script>(function(){try{if(localStorage.getItem('docslit-announcement')===${JSON.stringify(hash)})document.documentElement.classList.add('announcement-dismissed');}catch(e){}})();</script>`;
@@ -659,13 +740,9 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   if (hybridLinks) {
     const showApi = hybridLinks.initialMode !== 'api' ? '' : ' style="display:none"';
     const showDocs = hybridLinks.initialMode === 'api' ? '' : ' style="display:none"';
-    const modeClick = offline ? '' : ` onclick="loadPage('${escHtml(hybridLinks.apiPage)}');return false;"`;
-    const modeClick2 = offline ? '' : ` onclick="loadPage('${escHtml(hybridLinks.docsPage)}');return false;"`;
-    modeLinksHtml = `<a id="nav-api-link" class="nav-mode-link" data-page="${escHtml(hybridLinks.apiPage)}" href="${escHtml(pageHref(hybridLinks.apiPage))}"${modeClick}${showApi}>API Reference</a>` +
-      `<a id="nav-docs-link" class="nav-mode-link" data-page="${escHtml(hybridLinks.docsPage)}" href="${escHtml(pageHref(hybridLinks.docsPage))}"${modeClick2}${showDocs}>Documentation</a>`;
+    modeLinksHtml = `<a id="nav-api-link" class="nav-mode-link" data-page="${escHtml(hybridLinks.apiPage)}" href="${escHtml(pageHref(hybridLinks.apiPage))}"${showApi}>API Reference</a>` +
+      `<a id="nav-docs-link" class="nav-mode-link" data-page="${escHtml(hybridLinks.docsPage)}" href="${escHtml(pageHref(hybridLinks.docsPage))}"${showDocs}>Documentation</a>`;
   }
-  const searchClick = offline ? '' : ' onclick="openSearch()"';
-  const themeClick = offline ? '' : ' onclick="toggleTheme()"';
   return `<a class="skip-link" href="#docs-content">Skip to content</a>
 <nav class="nav" data-layout-item="topbar">
   <div class="nav-left">
@@ -680,17 +757,17 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   <div class="nav-links">
     ${modeLinksHtml}
     ${navbarLinks}
-    ${searchEnabled ? `<button class="search-trigger" data-layout-item="search-entry"${searchClick} id="search-trigger" title="Search (⌘K)">
+    ${searchEnabled ? `<button class="search-trigger" data-layout-item="search-entry" id="search-trigger" title="Search (⌘K)">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
       <span class="search-trigger-text">Search…</span>
       <span class="search-trigger-kbd"><kbd>⌘</kbd><kbd>K</kbd></span>
     </button>` : ''}
     ${localeSwitcher}
     ${versionSelectorHtml}
-    <button class="a11y-btn" id="a11y-btn"${offline ? '' : ' onclick="toggleA11yPanel()"'} aria-label="Accessibility settings">
+    <button class="a11y-btn" id="a11y-btn" aria-label="Accessibility settings">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4" r="2"/><path d="M4 8l4.5 1.5M19.5 8L15 9.5"/><path d="M8.5 9.5L12 12l3.5-2.5"/><path d="M12 12v4"/><path d="M9 20l3-4 3 4"/></svg>
     </button>
-    <button class="theme-btn" id="theme-btn" data-component-name="theme-toggle"${themeClick} aria-label="Toggle theme"></button>
+    <button class="theme-btn" id="theme-btn" data-component-name="theme-toggle" aria-label="Toggle theme"></button>
     ${navbarCta}
   </div>
 </nav>
@@ -698,33 +775,33 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
   <div class="a11y-header">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4" r="2"/><path d="M4 8l4.5 1.5M19.5 8L15 9.5"/><path d="M8.5 9.5L12 12l3.5-2.5"/><path d="M12 12v4"/><path d="M9 20l3-4 3 4"/></svg>
     <span class="a11y-title">Accessibility</span>
-    <button class="a11y-close"${offline ? '' : ' onclick="closeA11yPanel()"'} aria-label="Close accessibility settings">&times;</button>
+    <button class="a11y-close" aria-label="Close accessibility settings">&times;</button>
   </div>
   <div class="a11y-row">
     <span class="a11y-row-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><text x="6" y="18" font-size="16" fill="currentColor" stroke="none" font-weight="600" font-family="serif">T</text></svg></span>
     <span class="a11y-row-label">Text Size</span>
     <div class="a11y-size-controls">
-      <button class="a11y-size-btn"${offline ? '' : ' onclick="a11yTextSize(-1)"'} aria-label="Decrease text size">&minus;</button>
+      <button class="a11y-size-btn" aria-label="Decrease text size">&minus;</button>
       <span class="a11y-size-value" id="a11y-size-value">0</span>
-      <button class="a11y-size-btn"${offline ? '' : ' onclick="a11yTextSize(1)"'} aria-label="Increase text size">+</button>
+      <button class="a11y-size-btn" aria-label="Increase text size">+</button>
     </div>
   </div>
-  <div class="a11y-row a11y-toggle-row" data-a11y="contrast"${offline ? '' : ' onclick="a11yToggle(\'contrast\')"'}>
+  <div class="a11y-row a11y-toggle-row" data-a11y="contrast">
     <span class="a11y-row-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20z" fill="currentColor"/></svg></span>
     <span class="a11y-row-label">High Contrast</span>
     <span class="a11y-toggle-label" id="a11y-contrast-label">Off</span>
   </div>
-  <div class="a11y-row a11y-toggle-row" data-a11y="grayscale"${offline ? '' : ' onclick="a11yToggle(\'grayscale\')"'}>
+  <div class="a11y-row a11y-toggle-row" data-a11y="grayscale">
     <span class="a11y-row-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="10"/></svg></span>
     <span class="a11y-row-label">Grayscale</span>
     <span class="a11y-toggle-label" id="a11y-grayscale-label">Off</span>
   </div>
-  <div class="a11y-row a11y-toggle-row" data-a11y="underline"${offline ? '' : ' onclick="a11yToggle(\'underline\')"'}>
+  <div class="a11y-row a11y-toggle-row" data-a11y="underline">
     <span class="a11y-row-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3v7a6 6 0 0 0 12 0V3"/><line x1="4" y1="21" x2="20" y2="21"/></svg></span>
     <span class="a11y-row-label">Underline Links</span>
     <span class="a11y-toggle-label" id="a11y-underline-label">Off</span>
   </div>
-  <button class="a11y-reset"${offline ? '' : ' onclick="a11yReset()"'}>
+  <button class="a11y-reset">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
     Reset Settings
   </button>
@@ -732,13 +809,11 @@ function buildNavHtml(siteTitle, versionSelectorHtml, hybridLinks = null, offlin
 }
 
 function buildSearchOverlayHtml(offline = false) {
-  const overlayClick = offline ? '' : ' onclick="handleOverlayClick(event)"';
-  const inputHandlers = offline ? '' : ' oninput="handleSearchInput(this.value)" onkeydown="handleSearchKey(event)"';
-  return `<div class="search-overlay" id="search-overlay"${overlayClick}>
+  return `<div class="search-overlay" id="search-overlay">
   <div class="search-modal" role="dialog" aria-modal="true" aria-label="Search documentation">
     <div class="search-input-wrap">
       <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input class="search-input" id="search-input" type="text" placeholder="Search docs…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant=""${inputHandlers}>
+      <input class="search-input" id="search-input" type="text" placeholder="Search docs…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant="">
       <div class="search-kbd"><kbd>Esc</kbd></div>
     </div>
     <div class="search-results" id="search-results" role="listbox" aria-label="Search results"></div>
@@ -764,16 +839,14 @@ function buildMainLayoutHtml(sidebarHtml, siteTitle, contentHtml, breadcrumbText
   } else {
     sidebarContent = sidebarHtml;
   }
-  const filterHandlers = offline ? '' : ' oninput="_filterSidebar(this.value)" onkeydown="_filterKey(event)"';
-  const clearClick = offline ? '' : ' onclick="_clearSidebarFilter()"';
   return `<div class="docs-page"${pageAttrs ? ` ${pageAttrs}` : ''}>
   <div class="docs-layout">
     <aside class="docs-sidebar" id="docs-sidebar" data-layout-item="sidebar">
       ${sidebarTabsHtml}${mobileExtras}
       <div class="sidebar-filter-wrap">
         <svg class="sidebar-filter-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-        <input class="sidebar-filter" id="sidebar-filter" type="text" placeholder="Filter pages…" autocomplete="off" spellcheck="false"${filterHandlers}>
-        <button class="sidebar-filter-clear" id="sidebar-filter-clear"${clearClick} aria-label="Clear filter">
+        <input class="sidebar-filter" id="sidebar-filter" type="text" placeholder="Filter pages…" autocomplete="off" spellcheck="false">
+        <button class="sidebar-filter-clear" id="sidebar-filter-clear" aria-label="Clear filter">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
@@ -799,90 +872,60 @@ function buildMainLayoutHtml(sidebarHtml, siteTitle, contentHtml, breadcrumbText
 
 function buildEventDelegation() {
   return `
-// ── EVENT DELEGATION (offline CSP-safe) ──────────────────────────────────
+// ── EVENT DELEGATION ──────────────────────────────────────────────────────
+// Pages carry no inline event handlers (onclick=…), so a Content-Security-Policy without
+// 'unsafe-inline' can run them (see build.csp); the chrome is wired here instead.
 (function() {
-  var sidebar = document.getElementById('sidebar-scroll');
-  if (sidebar) sidebar.addEventListener('click', function(e) {
-    var el = e.target.closest('.sidebar-item');
-    if (!el) return;
-    e.preventDefault();
-    loadPage(el.dataset.page, el);
-    if (window.innerWidth <= 1024) closeSidebar();
-  });
-
-  var menuBtn = document.getElementById('nav-menu-btn');
-  if (menuBtn) menuBtn.addEventListener('click', function() { openSidebar(); });
-
-  var sidebarOverlay = document.getElementById('sidebar-overlay');
-  if (sidebarOverlay) sidebarOverlay.addEventListener('click', function() { closeSidebar(); });
-
-  var apiLink = document.getElementById('nav-api-link');
-  if (apiLink) apiLink.addEventListener('click', function(e) { e.preventDefault(); loadPage(this.dataset.page); });
-  var docsLink = document.getElementById('nav-docs-link');
-  if (docsLink) docsLink.addEventListener('click', function(e) { e.preventDefault(); loadPage(this.dataset.page); });
-
-  var searchTrigger = document.getElementById('search-trigger');
-  if (searchTrigger) searchTrigger.addEventListener('click', function() { openSearch(); });
-
-  var themeBtn = document.getElementById('theme-btn');
-  if (themeBtn) themeBtn.addEventListener('click', function() { toggleTheme(); });
-
-  var searchOverlay = document.getElementById('search-overlay');
-  if (searchOverlay) searchOverlay.addEventListener('click', function(e) { handleOverlayClick(e); });
-
-  var searchInput = document.getElementById('search-input');
-  if (searchInput) {
-    searchInput.addEventListener('input', function() { handleSearchInput(this.value); });
-    searchInput.addEventListener('keydown', function(e) { handleSearchKey(e); });
-  }
-
-  var filterInput = document.getElementById('sidebar-filter');
-  if (filterInput) {
-    filterInput.addEventListener('input', function() { _filterSidebar(this.value); });
-    filterInput.addEventListener('keydown', function(e) { _filterKey(e); });
-  }
-
-  var filterClear = document.getElementById('sidebar-filter-clear');
-  if (filterClear) filterClear.addEventListener('click', function() { _clearSidebarFilter(); });
-
-  var vsel = document.getElementById('version-select');
-  if (vsel) vsel.addEventListener('change', function() { switchVersion(this.value); });
-
-  var content = document.getElementById('docs-content');
-  if (content) content.addEventListener('click', function(e) {
-    var navBtn = e.target.closest('.page-nav-btn');
-    if (navBtn) {
+  function plainClick(e) { return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey; }
+  document.addEventListener('click', function(e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var page = t.closest('.sidebar-item[data-page], .page-nav-btn[data-page], .nav-mode-link[data-page]');
+    if (page) {
+      if (!plainClick(e)) return;
       e.preventDefault();
-      loadPage(navBtn.dataset.page);
-      if (window.innerWidth <= 1024) closeSidebar();
+      loadPage(page.dataset.page, page.classList.contains('nav-mode-link') ? undefined : page);
+      if (!page.classList.contains('nav-mode-link') && window.innerWidth <= 1024) closeSidebar();
       return;
     }
-    var metaBtn = e.target.closest('.meta-btn');
-    if (metaBtn && !metaBtn.closest('.copy-page-menu')) {
-      var title = metaBtn.getAttribute('title') || '';
-      if (title.indexOf('Save') >= 0) printPage();
-      return;
-    }
-    var notFoundBtn = e.target.closest('.not-found-btn');
+    var act = t.closest('[data-dl-action]');
+    if (act && act.getAttribute('data-dl-action') === 'print') { closePdfMenu(); printPage(); return; }
+    var pdf = t.closest('.pdf-menu-btn');
+    if (pdf) { togglePdfMenu(e); return; }
+    if (t.closest('#search-trigger')) { openSearch(); return; }
+    if (t.closest('#theme-btn')) { toggleTheme(); return; }
+    if (t.closest('.announcement-dismiss')) { if (window.dismissAnnouncement) window.dismissAnnouncement(); return; }
+    if (t.closest('#sidebar-filter-clear')) { _clearSidebarFilter(); return; }
+    var notFoundBtn = t.closest('.not-found-btn');
     if (notFoundBtn) {
       e.preventDefault();
       if (notFoundBtn.classList.contains('not-found-btn-alt')) { openSearch(); }
       else { var f = document.querySelector('.sidebar-item'); if (f) loadPage(f.dataset.page, f); }
       return;
     }
+    var item = t.closest('#search-results .search-item');
+    if (item) { selectSearchItem(item); return; }
+    if (t.id === 'search-overlay') handleOverlayClick(e);
   });
-
-  var searchResults = document.getElementById('search-results');
-  if (searchResults) {
-    searchResults.addEventListener('click', function(e) {
-      var item = e.target.closest('.search-item');
-      if (item) selectSearchItem(item);
-    });
-    searchResults.addEventListener('mouseover', function(e) {
-      var item = e.target.closest('.search-item');
-      if (item && item.dataset.idx != null) { _searchActive = parseInt(item.dataset.idx, 10); _updateActive(); }
-    });
-  }
+  document.addEventListener('mouseover', function(e) {
+    var item = e.target && e.target.closest ? e.target.closest('#search-results .search-item') : null;
+    if (item && item.dataset.idx != null && typeof _updateActive === 'function') { _searchActive = parseInt(item.dataset.idx, 10); _updateActive(); }
+  });
+  document.addEventListener('input', function(e) {
+    var t = e.target;
+    if (t.id === 'search-input') handleSearchInput(t.value);
+    else if (t.id === 'sidebar-filter') _filterSidebar(t.value);
+  });
+  document.addEventListener('keydown', function(e) {
+    var t = e.target;
+    if (t.id === 'search-input') handleSearchKey(e);
+    else if (t.id === 'sidebar-filter') _filterKey(e);
+  });
+  document.addEventListener('change', function(e) {
+    var t = e.target;
+    if (t.id === 'version-select') switchVersion(t.value);
+    else if (t.classList && t.classList.contains('locale-switcher') && t.value) location.href = t.value;
+  });
 })();`;
 }
 
@@ -1056,17 +1099,78 @@ document.addEventListener('click', function(e) {
 `;
 }
 
-function buildAppScript(mode, loaderScript, wsScript, offline = false) {
+// Parts of the app script that a page needs only once a visitor uses them. Hashed static builds
+// ship each as its own classic script (docslit-assets/docslit-h-<name>.<hash>.js) and the app
+// loads it on first use; dev, offline and the plain-named docslit-app.js keep them inline.
+export const APP_HOOKS = ['search', 'filter', 'webmcp'];
+
+/** Source of one on-demand app hook (see APP_HOOKS). */
+export function buildAppHookSource(name, mode = 'static', offline = false) {
+  if (name === 'search') return buildSearchScript(mode, offline);
+  if (name === 'filter') return buildSidebarFilterScript();
+  if (name === 'webmcp') return WEBMCP_RUNTIME;
+  throw new Error(`Unknown app hook "${name}"`);
+}
+
+// Loader and stand-ins used when the hooks are separate files. A stand-in loads its hook, whose
+// function declarations replace the stand-ins on window, then calls the real function.
+function buildHookLoader(hooks) {
+  const stub = (hook, fn) => `function ${fn}() { return _dlHookCall('${hook}', '${fn}', arguments); }\n${fn}.__dlStub = 1;`;
+  return `
+// ── ON-DEMAND HOOKS ───────────────────────────────────────────────────────
+var _DL_HOOKS = ${JSON.stringify(hooks)};
+var _DL_APP_SRC = (document.currentScript && document.currentScript.src) || '';
+var _dlHookP = {};
+function _dlHook(name) {
+  if (_dlHookP[name]) return _dlHookP[name];
+  _dlHookP[name] = new Promise(function(resolve, reject) {
+    var s = document.createElement('script');
+    s.src = new URL(_DL_HOOKS[name], _DL_APP_SRC || document.baseURI).href;
+    s.onload = function() { resolve(); };
+    s.onerror = function() { delete _dlHookP[name]; reject(new Error('Could not load ' + s.src)); };
+    document.head.appendChild(s);
+  });
+  return _dlHookP[name];
+}
+function _dlHookCall(hook, fn, args) {
+  return _dlHook(hook).then(function() {
+    var f = window[fn];
+    if (typeof f === 'function' && !f.__dlStub) return f.apply(null, args);
+  });
+}
+${['openSearch', 'handleOverlayClick', 'handleSearchInput', 'handleSearchKey', 'selectSearchItem', '_prefetchSearch'].map((f) => stub('search', f)).join('\n')}
+function closeSearch() { if (_dlHookP.search) return _dlHookCall('search', 'closeSearch', arguments); }
+closeSearch.__dlStub = 1;
+${['_filterSidebar', '_filterKey', '_clearSidebarFilter'].map((f) => stub('filter', f)).join('\n')}
+document.addEventListener('focusin', function(e) {
+  if (e.target && e.target.id === 'sidebar-filter') _dlHook('filter').catch(function() {});
+});
+if (window.__DOCSLIT_WEBMCP__) {
+  var _dlMc = document.modelContext || navigator.modelContext;
+  if (_dlMc && typeof _dlMc.registerTool === 'function') {
+    _dlHook('search').then(function() { return _dlHook('webmcp'); }).catch(function(e) { console.warn('[docslit] WebMCP:', e); });
+  }
+}
+`;
+}
+
+/**
+ * @param {object|null} hooks hook name -> file name next to the app script; null keeps every
+ *   part inline.
+ */
+function buildAppScript(mode, loaderScript, wsScript, offline = false, hooks = null) {
+  const filterScript = hooks ? '' : buildSidebarFilterScript();
   return `var _OFFLINE = ${offline ? 'true' : 'false'};
 ${buildTheme()}
 ${buildA11y()}
 ${buildAnnouncementRuntime()}
 ${buildReaderRuntime(mode, offline)}
 ${CONTEXTUAL_RUNTIME}
-${WEBMCP_RUNTIME}
+${hooks ? buildHookLoader(hooks) : WEBMCP_RUNTIME}
 ${NAV_RUNTIME_JS}
 ${loaderScript}
-${buildSearchScript(mode, offline)}
+${hooks ? '' : buildSearchScript(mode, offline)}
+${buildSearchBoot()}
 ${wsScript}
 
 // ── COLLAPSIBLE SIDEBAR GROUPS ────────────────────────────────────────────
@@ -1326,8 +1430,8 @@ function _show404(id) {
     '<h1 class="not-found-title">Page not found</h1>' +
     '<p class="not-found-desc">The page' + (id ? ' <code>' + _escHtml(id) + '</code>' : '') + ' doesn\\u2019t exist or may have been moved.</p>' +
     '<div class="not-found-actions">' +
-    '<a class="not-found-btn" href="#"' + (_OFFLINE ? '' : ' onclick="var f=document.querySelector(\\'.sidebar-item\\');if(f)loadPage(f.dataset.page,f);return false;"') + '>Go to first page</a>' +
-    (document.getElementById('search-trigger') ? '<button class="not-found-btn not-found-btn-alt"' + (_OFFLINE ? '' : ' onclick="openSearch()"') + '>Search docs</button>' : '') +
+    '<a class="not-found-btn" href="#">Go to first page</a>' +
+    (document.getElementById('search-trigger') ? '<button class="not-found-btn not-found-btn-alt">Search docs</button>' : '') +
     '</div></div>';
 }
 
@@ -1382,13 +1486,13 @@ function _buildPrevNext(id) {
     const pid = _escHtml(prev.dataset.page);
     const phref = _escHtml(_OFFLINE ? '#' + prev.dataset.page : _docsBase() + prev.dataset.page);
     const ptxt = _escHtml(prev.textContent.trim());
-    h += '<a class="page-nav-btn" data-page="' + pid + '" href="' + phref + '"' + (_OFFLINE ? '' : ' onclick="loadPage(\\'' + pid + '\\',this);if(window.innerWidth<=1024)closeSidebar();return false;"') + '><span class="page-nav-label">← Previous</span><span class="page-nav-title">' + ptxt + '</span></a>';
+    h += '<a class="page-nav-btn" data-page="' + pid + '" href="' + phref + '"><span class="page-nav-label">← Previous</span><span class="page-nav-title">' + ptxt + '</span></a>';
   } else { h += '<span></span>'; }
   if (next) {
     const nid = _escHtml(next.dataset.page);
     const nhref = _escHtml(_OFFLINE ? '#' + next.dataset.page : _docsBase() + next.dataset.page);
     const ntxt = _escHtml(next.textContent.trim());
-    h += '<a class="page-nav-btn next" data-page="' + nid + '" href="' + nhref + '"' + (_OFFLINE ? '' : ' onclick="loadPage(\\'' + nid + '\\',this);if(window.innerWidth<=1024)closeSidebar();return false;"') + '><span class="page-nav-label">Next →</span><span class="page-nav-title">' + ntxt + '</span></a>';
+    h += '<a class="page-nav-btn next" data-page="' + nid + '" href="' + nhref + '"><span class="page-nav-label">Next →</span><span class="page-nav-title">' + ntxt + '</span></a>';
   } else { h += '<span></span>'; }
   h += '</nav>';
   return h;
@@ -1455,150 +1559,7 @@ function switchVersion(v) {
   window.location.href = _docsRoot() + v + '/' + pageId;
 }
 
-// ── SIDEBAR FILTER ───────────────────────────────────────────────────────
-var _filterIdx = -1;
-
-function _getVisibleItems() {
-  return Array.from(document.querySelectorAll('.sidebar-item')).filter(function(el) {
-    return el.style.display !== 'none' && el.offsetParent !== null;
-  });
-}
-
-function _updateFilterActive() {
-  var items = _getVisibleItems();
-  items.forEach(function(el, i) {
-    el.classList.toggle('filter-focus', i === _filterIdx);
-  });
-  if (_filterIdx >= 0 && items[_filterIdx]) {
-    items[_filterIdx].scrollIntoView({ block: 'nearest' });
-  }
-}
-
-function _filterSidebar(query) {
-  var clearBtn = document.getElementById('sidebar-filter-clear');
-  clearBtn.classList.toggle('visible', query.length > 0);
-
-  // With tabs only the visible pane is filtered.
-  var scrollRoot = document.getElementById('sidebar-scroll');
-  var scroll = scrollRoot.querySelector('.sidebar-pane:not([hidden])') || scrollRoot;
-  var q = query.trim().toLowerCase();
-
-  scroll.querySelectorAll('.sidebar-item').forEach(function(item) {
-    if (!item.dataset.label) {
-      var labelEl = item.querySelector('.sidebar-item-label, .api-nav-label');
-      item.dataset.label = labelEl ? labelEl.textContent : item.textContent;
-    }
-  });
-  scroll.querySelectorAll('.sidebar-link').forEach(function(l) { l.style.display = q ? 'none' : ''; });
-
-  var noResults = scroll.querySelector('.sidebar-no-results');
-  if (noResults) noResults.remove();
-
-  _filterIdx = -1;
-
-  if (!q) {
-    scroll.querySelectorAll('.sidebar-item').forEach(function(item) {
-      var target = item.querySelector('.sidebar-item-label, .api-nav-label') || item;
-      target.innerHTML = _escFilter(item.dataset.label);
-      item.style.display = '';
-      item.classList.remove('filter-focus');
-    });
-    scroll.querySelectorAll('.sidebar-section').forEach(function(s) { s.style.display = ''; });
-    scroll.querySelectorAll('.sidebar-group-title').forEach(function(g) { g.style.display = ''; });
-    _sbRestore();
-    return;
-  }
-
-  var anyVisible = false;
-  scroll.querySelectorAll('.sidebar-section').forEach(function(section) {
-    var items = section.querySelectorAll('.sidebar-item');
-    var groupVisible = false;
-
-    items.forEach(function(item) {
-      item.classList.remove('filter-focus');
-      var text = item.dataset.label;
-      var lower = text.toLowerCase();
-      var idx = lower.indexOf(q);
-      if (item.classList.contains('sidebar-group-root')) { if (idx >= 0) { groupVisible = true; anyVisible = true; } return; }
-      if (idx >= 0) {
-        var target = item.querySelector('.sidebar-item-label, .api-nav-label') || item;
-        target.innerHTML = _escFilter(text.slice(0, idx))
-          + '<mark class="filter-hl">' + _escFilter(text.slice(idx, idx + q.length)) + '</mark>'
-          + _escFilter(text.slice(idx + q.length));
-        item.style.display = '';
-        groupVisible = true;
-        anyVisible = true;
-      } else {
-        item.style.display = 'none';
-      }
-    });
-
-    section.style.display = groupVisible ? '' : 'none';
-    if (groupVisible) section.querySelectorAll('details.sidebar-details').forEach(function(d) {
-      if (Array.prototype.some.call(d.querySelectorAll('.sidebar-item'), function(i) { return i.style.display !== 'none'; })) _sbSet(d, true);
-    });
-    var gt = section.querySelector('.sidebar-group-title');
-    if (gt) gt.style.display = groupVisible ? '' : 'none';
-  });
-
-  if (!anyVisible) {
-    var msg = document.createElement('div');
-    msg.className = 'sidebar-no-results';
-    msg.textContent = 'No pages match \\u201c' + query.trim() + '\\u201d';
-    scroll.appendChild(msg);
-  }
-}
-
-function _filterKey(e) {
-  var items = _getVisibleItems();
-  if (!items.length) return;
-  var input = document.getElementById('sidebar-filter');
-
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    _filterIdx = Math.min(_filterIdx + 1, items.length - 1);
-    _updateFilterActive();
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    if (_filterIdx <= 0) { _filterIdx = -1; _updateFilterActive(); return; }
-    _filterIdx--;
-    _updateFilterActive();
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    if (_filterIdx >= 0 && items[_filterIdx]) {
-      var id = items[_filterIdx].dataset.page;
-      input.value = '';
-      _filterSidebar('');
-      loadPage(id, items[_filterIdx]);
-      if (window.innerWidth <= 1024) closeSidebar();
-    } else if (items.length === 1) {
-      var id = items[0].dataset.page;
-      input.value = '';
-      _filterSidebar('');
-      loadPage(id, items[0]);
-      if (window.innerWidth <= 1024) closeSidebar();
-    }
-  } else if (e.key === 'Escape') {
-    if (input.value) {
-      e.preventDefault();
-      e.stopPropagation();
-      input.value = '';
-      _filterSidebar('');
-    }
-  }
-}
-
-function _clearSidebarFilter() {
-  var input = document.getElementById('sidebar-filter');
-  input.value = '';
-  input.focus();
-  _filterSidebar('');
-}
-
-function _escFilter(s) {
-  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
+${filterScript}
 function _docsBase() {
   var configured = window.__DOCSLIT_BASE_PATH__ || '';
   var locale = window.__DOCSLIT_LOCALE__;
@@ -1694,7 +1655,7 @@ function _pdfAssetHref(file) {
 }
 function _printPdfButton() {
   return '<span class="meta-sep">|</span>' +
-    '<button class="meta-btn"' + (_OFFLINE ? '' : ' onclick="printPage()"') + ' title="Save page as PDF"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Save as PDF</button>';
+    '<button class="meta-btn" data-dl-action="print" title="Save page as PDF"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Save as PDF</button>';
 }
 function _pdfDownloadButton(id) {
   var m = window.__DOCSLIT_PDF__;
@@ -1706,7 +1667,7 @@ function _pdfDownloadButton(id) {
       if (m.chapters[i].id === chapterId) { chapter = m.chapters[i]; break; }
     }
   }
-  var items = '<button type="button" class="pdf-menu-item" role="menuitem" onclick="printPage();closePdfMenu()">This page as PDF</button>';
+  var items = '<button type="button" class="pdf-menu-item" role="menuitem" data-dl-action="print">This page as PDF</button>';
   if (chapter) {
     items += '<a class="pdf-menu-item" role="menuitem" href="' + _escHtml(_pdfAssetHref(chapter.file)) + '" download>Download this chapter as PDF</a>';
   }
@@ -1714,7 +1675,7 @@ function _pdfDownloadButton(id) {
     items += '<a class="pdf-menu-item" role="menuitem" href="' + _escHtml(_pdfAssetHref(m.fullManual.file)) + '" download>Download full documentation</a>';
   }
   return '<span class="meta-sep">|</span><div class="pdf-menu">' +
-    '<button type="button" class="meta-btn pdf-menu-btn" onclick="togglePdfMenu(event)" aria-haspopup="true" aria-expanded="false" title="Download PDF">' +
+    '<button type="button" class="meta-btn pdf-menu-btn" aria-haspopup="true" aria-expanded="false" title="Download PDF">' +
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Download PDF <span class="pdf-menu-chevron" aria-hidden="true">▾</span></button>' +
     '<div class="pdf-menu-dropdown" role="menu" hidden>' + items + '</div></div>';
 }
@@ -1777,7 +1738,8 @@ function printPage() {
 }
 function togglePdfMenu(e) {
   e.stopPropagation();
-  var menu = e.currentTarget.closest('.pdf-menu');
+  var src = e.currentTarget && e.currentTarget.closest ? e.currentTarget : e.target;
+  var menu = src.closest('.pdf-menu');
   if (!menu) return;
   var dd = menu.querySelector('.pdf-menu-dropdown');
   var btn = menu.querySelector('.pdf-menu-btn');
@@ -1828,7 +1790,12 @@ async function copyMcpCommand() {
     }
   } catch(e) { console.error('Copy failed', e); }
 }
-document.addEventListener('click', function(e) { if (e && e.__dlKeepMenus) return; closePdfMenu(); closeCopyMenu(); });
+document.addEventListener('click', function(e) {
+  if (e && e.__dlKeepMenus) return;
+  // The PDF button toggles its own menu (event delegation, below).
+  if (e && e.target && e.target.closest && e.target.closest('.pdf-menu-btn')) { closeCopyMenu(); return; }
+  closePdfMenu(); closeCopyMenu();
+});
 window.copyMd = copyMd;
 window.viewMd = viewMd;
 window.toggleCopyMenu = toggleCopyMenu;
@@ -1840,7 +1807,7 @@ window.closePdfMenu = closePdfMenu;
 window._filterSidebar = _filterSidebar;
 window._filterKey = _filterKey;
 window._clearSidebarFilter = _clearSidebarFilter;
-${offline ? buildEventDelegation() : ''}`;
+${buildEventDelegation()}`;
 }
 
 
@@ -1852,18 +1819,18 @@ function pdfAssetHref(assetPrefix, file) {
 
 function pdfButtons(id, pdfManifest, assetPrefix = '') {
   if (!pdfManifest) {
-    return `<span class="meta-sep">|</span><button class="meta-btn" onclick="printPage()" title="Save page as PDF">${PDF_DOC_ICON} Save as PDF</button>`;
+    return `<span class="meta-sep">|</span><button class="meta-btn" data-dl-action="print" title="Save page as PDF">${PDF_DOC_ICON} Save as PDF</button>`;
   }
   const chapterId = pdfManifest.pageToChapter?.[id];
   const chapter = chapterId ? pdfManifest.chapters?.find((c) => c.id === chapterId) : null;
-  let items = '<button type="button" class="pdf-menu-item" role="menuitem" onclick="printPage();closePdfMenu()">This page as PDF</button>';
+  let items = '<button type="button" class="pdf-menu-item" role="menuitem" data-dl-action="print">This page as PDF</button>';
   if (chapter) {
     items += `<a class="pdf-menu-item" role="menuitem" href="${escHtml(pdfAssetHref(assetPrefix, chapter.file))}" download>Download this chapter as PDF</a>`;
   }
   if (pdfManifest.fullManual) {
     items += `<a class="pdf-menu-item" role="menuitem" href="${escHtml(pdfAssetHref(assetPrefix, pdfManifest.fullManual.file))}" download>Download full documentation</a>`;
   }
-  return `<span class="meta-sep">|</span><div class="pdf-menu"><button type="button" class="meta-btn pdf-menu-btn" onclick="togglePdfMenu(event)" aria-haspopup="true" aria-expanded="false" title="Download PDF">${PDF_DOC_ICON} Download PDF <span class="pdf-menu-chevron" aria-hidden="true">▾</span></button><div class="pdf-menu-dropdown" role="menu" hidden>${items}</div></div>`;
+  return `<span class="meta-sep">|</span><div class="pdf-menu"><button type="button" class="meta-btn pdf-menu-btn" aria-haspopup="true" aria-expanded="false" title="Download PDF">${PDF_DOC_ICON} Download PDF <span class="pdf-menu-chevron" aria-hidden="true">▾</span></button><div class="pdf-menu-dropdown" role="menu" hidden>${items}</div></div>`;
 }
 
 function mdButtons(config, meta, id, pdfManifest = null, assetPrefix = '', siteUrl = '', hrefPrefix = '') {
@@ -1901,8 +1868,7 @@ function buildApiSidebarHtml(specData, activePageId, apiMeta, offline = false, h
     const activeClass = pageId === activePageId ? ' active' : '';
     const methodClass = ep.method.toLowerCase();
     const label = ep.summary || ep.path;
-    const click = offline ? '' : ` onclick="loadPage('${escHtml(pageId)}',this);if(window.innerWidth<=1024)closeSidebar();return false;"`;
-    return `<a class="sidebar-item api-nav-item${activeClass}" data-page="${escHtml(pageId)}" href="${escHtml(hrefFor(pageId))}"${click}><span class="api-nav-label">${escHtml(label)}</span><span class="method-badge ${methodClass}">${ep.method}</span></a>`;
+    return `<a class="sidebar-item api-nav-item${activeClass}" data-page="${escHtml(pageId)}" href="${escHtml(hrefFor(pageId))}"><span class="api-nav-label">${escHtml(label)}</span><span class="method-badge ${methodClass}">${ep.method}</span></a>`;
   }
 
   function renderTagSection(tagName) {
@@ -1958,8 +1924,7 @@ function buildVersionSelector(versionConfig, currentVersion, offline = false) {
     const selected = v.version === currentVersion ? ' selected' : '';
     return `<option value="${escHtml(v.version)}"${selected}>${label}</option>`;
   }).join('');
-  const changeHandler = offline ? '' : ' onchange="switchVersion(this.value)"';
-  return `<select class="version-select" id="version-select"${changeHandler} aria-label="Documentation version">${options}</select>`;
+  return `<select class="version-select" id="version-select" aria-label="Documentation version">${options}</select>`;
 }
 
 function escHtml(s) {
@@ -1988,8 +1953,7 @@ const _apiIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" st
 const _docsIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>';
 
 function buildSidebarModeLink(targetPageId, label, icon, offline = false, hrefFor = (id) => id) {
-  const click = offline ? '' : ` onclick="loadPage('${escHtml(targetPageId)}',this);if(window.innerWidth<=1024)closeSidebar();return false;"`;
-  return `<div class="sidebar-mode-link"><a class="sidebar-item sidebar-mode-item" data-page="${escHtml(targetPageId)}" href="${escHtml(hrefFor(targetPageId))}"${click}>${icon} ${escHtml(label)}</a></div>`;
+  return `<div class="sidebar-mode-link"><a class="sidebar-item sidebar-mode-item" data-page="${escHtml(targetPageId)}" href="${escHtml(hrefFor(targetPageId))}">${icon} ${escHtml(label)}</a></div>`;
 }
 
 function buildWsScript(port) {
@@ -2084,6 +2048,25 @@ function buildStaticLoader() {
   return `
 const _htmlCache = {};
 
+// Pages whose components were all rendered at build time skip the component core (and Lit).
+// Import it once a page needs it: an interactive component arrives by client-side navigation,
+// or the browser cannot attach build-time shadow roots itself.
+var _dlCoreP = document.querySelector('script[type="module"][src*="docslit-core"]') ? true : null;
+function _dlNeedsCore(root) {
+  if (!root) return false;
+  if (!('shadowRootMode' in HTMLTemplateElement.prototype) && root.querySelector('template[shadowrootmode]')) return true;
+  var all = root.getElementsByTagName('*');
+  for (var i = 0; i < all.length; i++) {
+    if (all[i].localName.indexOf('wc-') === 0 && !all[i].hasAttribute('data-dl-ssr')) return true;
+  }
+  return false;
+}
+function _dlEnsureCore(root) {
+  if (_dlCoreP || !_dlNeedsCore(root)) return;
+  _dlCoreP = import('docslit-core').catch(function(e) { _dlCoreP = null; console.warn('[docslit] Could not load components:', e); });
+}
+_dlEnsureCore(document.body);
+
 async function _fetchPageHtml(id) {
   if (_htmlCache[id] !== undefined) return _htmlCache[id];
   try {
@@ -2132,7 +2115,11 @@ async function loadPage(id, el) {
   var remoteDesc = doc.querySelector('meta[name="description"]');
   var metaDesc = document.querySelector('meta[name="description"]');
   if (metaDesc) metaDesc.setAttribute('content', remoteDesc ? remoteDesc.getAttribute('content') || '' : '');
-  content.innerHTML = remoteContent ? remoteContent.innerHTML : '';
+  // setHTMLUnsafe attaches the build-time shadow roots (<template shadowrootmode>); innerHTML
+  // leaves them inert, and the component loader attaches them.
+  if (content.setHTMLUnsafe) content.setHTMLUnsafe(remoteContent ? remoteContent.innerHTML : '');
+  else content.innerHTML = remoteContent ? remoteContent.innerHTML : '';
+  _dlEnsureCore(content);
   _wrapTables(content);
   _decorateContent(content);
   buildToc(content);
@@ -2468,7 +2455,7 @@ function _trapFocus(e) {
 }
 
 function handleOverlayClick(e) {
-  if (e.target === e.currentTarget) closeSearch();
+  if (e.target && e.target.id === 'search-overlay') closeSearch();
 }
 
 function _quickAccessItems() {
@@ -2506,7 +2493,7 @@ function _renderDefaultResults() {
 function _renderItem(item, idx) {
   var label = item.section ? (_esc(item.pageTitle || item.title) + ' → ' + _esc(item.section)) : _esc(item.title);
   var desc = item.section ? '' : (item.desc ? '<div class="search-item-desc">' + _esc(item.desc) + '</div>' : '');
-  return '<div class="search-item" id="search-opt-' + idx + '" role="option" data-idx="' + idx + '" data-id="' + _esc(item.id) + '"' + (_OFFLINE ? '' : ' onclick="selectSearchItem(this)" onmouseenter="_searchActive=' + idx + ';_updateActive()"') + '>' +
+  return '<div class="search-item" id="search-opt-' + idx + '" role="option" data-idx="' + idx + '" data-id="' + _esc(item.id) + '">' +
     '<div class="search-item-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>' +
     '<div class="search-item-text"><div class="search-item-title">' + label + '</div>' +
     desc +
@@ -2518,7 +2505,7 @@ function _renderItem(item, idx) {
 function _renderItemHl(item, idx, query) {
   var title = item.section ? ((item.pageTitle || '') + ' → ' + item.section) : item.title;
   var desc = item.section ? '' : (item.desc ? '<div class="search-item-desc">' + _highlight(item.desc, query) + '</div>' : '');
-  return '<div class="search-item" id="search-opt-' + idx + '" role="option" data-idx="' + idx + '" data-id="' + _esc(item.id) + '"' + (_OFFLINE ? '' : ' onclick="selectSearchItem(this)" onmouseenter="_searchActive=' + idx + ';_updateActive()"') + '>' +
+  return '<div class="search-item" id="search-opt-' + idx + '" role="option" data-idx="' + idx + '" data-id="' + _esc(item.id) + '">' +
     '<div class="search-item-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>' +
     '<div class="search-item-text"><div class="search-item-title">' + _highlight(title, query) + '</div>' +
     desc +
@@ -2655,6 +2642,18 @@ function selectSearchItem(el) {
   });
 }
 
+window.openSearch = openSearch;
+window.closeSearch = closeSearch;
+window.handleOverlayClick = handleOverlayClick;
+window.handleSearchInput = handleSearchInput;
+window.handleSearchKey = handleSearchKey;
+window.selectSearchItem = selectSearchItem;
+`;
+}
+
+/** Search entry points that stay in the app script: the shortcut, the trigger prefetch, the key labels. */
+function buildSearchBoot() {
+  return `
 document.addEventListener('keydown', function(e) {
   if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
     var overlay = document.getElementById('search-overlay');
@@ -2682,12 +2681,156 @@ document.addEventListener('keydown', function(e) {
   }
 })();
 
-window.openSearch = openSearch;
-window.closeSearch = closeSearch;
-window.handleOverlayClick = handleOverlayClick;
-window.handleSearchInput = handleSearchInput;
-window.handleSearchKey = handleSearchKey;
-window.selectSearchItem = selectSearchItem;
+`;
+}
+
+/** The sidebar filter (an on-demand hook in hashed static builds). */
+function buildSidebarFilterScript() {
+  return `
+// ── SIDEBAR FILTER ───────────────────────────────────────────────────────
+var _filterIdx = -1;
+
+function _getVisibleItems() {
+  return Array.from(document.querySelectorAll('.sidebar-item')).filter(function(el) {
+    return el.style.display !== 'none' && el.offsetParent !== null;
+  });
+}
+
+function _updateFilterActive() {
+  var items = _getVisibleItems();
+  items.forEach(function(el, i) {
+    el.classList.toggle('filter-focus', i === _filterIdx);
+  });
+  if (_filterIdx >= 0 && items[_filterIdx]) {
+    items[_filterIdx].scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function _filterSidebar(query) {
+  var clearBtn = document.getElementById('sidebar-filter-clear');
+  clearBtn.classList.toggle('visible', query.length > 0);
+
+  // With tabs only the visible pane is filtered.
+  var scrollRoot = document.getElementById('sidebar-scroll');
+  var scroll = scrollRoot.querySelector('.sidebar-pane:not([hidden])') || scrollRoot;
+  var q = query.trim().toLowerCase();
+
+  scroll.querySelectorAll('.sidebar-item').forEach(function(item) {
+    if (!item.dataset.label) {
+      var labelEl = item.querySelector('.sidebar-item-label, .api-nav-label');
+      item.dataset.label = labelEl ? labelEl.textContent : item.textContent;
+    }
+  });
+  scroll.querySelectorAll('.sidebar-link').forEach(function(l) { l.style.display = q ? 'none' : ''; });
+
+  var noResults = scroll.querySelector('.sidebar-no-results');
+  if (noResults) noResults.remove();
+
+  _filterIdx = -1;
+
+  if (!q) {
+    scroll.querySelectorAll('.sidebar-item').forEach(function(item) {
+      var target = item.querySelector('.sidebar-item-label, .api-nav-label') || item;
+      target.innerHTML = _escFilter(item.dataset.label);
+      item.style.display = '';
+      item.classList.remove('filter-focus');
+    });
+    scroll.querySelectorAll('.sidebar-section').forEach(function(s) { s.style.display = ''; });
+    scroll.querySelectorAll('.sidebar-group-title').forEach(function(g) { g.style.display = ''; });
+    _sbRestore();
+    return;
+  }
+
+  var anyVisible = false;
+  scroll.querySelectorAll('.sidebar-section').forEach(function(section) {
+    var items = section.querySelectorAll('.sidebar-item');
+    var groupVisible = false;
+
+    items.forEach(function(item) {
+      item.classList.remove('filter-focus');
+      var text = item.dataset.label;
+      var lower = text.toLowerCase();
+      var idx = lower.indexOf(q);
+      if (item.classList.contains('sidebar-group-root')) { if (idx >= 0) { groupVisible = true; anyVisible = true; } return; }
+      if (idx >= 0) {
+        var target = item.querySelector('.sidebar-item-label, .api-nav-label') || item;
+        target.innerHTML = _escFilter(text.slice(0, idx))
+          + '<mark class="filter-hl">' + _escFilter(text.slice(idx, idx + q.length)) + '</mark>'
+          + _escFilter(text.slice(idx + q.length));
+        item.style.display = '';
+        groupVisible = true;
+        anyVisible = true;
+      } else {
+        item.style.display = 'none';
+      }
+    });
+
+    section.style.display = groupVisible ? '' : 'none';
+    if (groupVisible) section.querySelectorAll('details.sidebar-details').forEach(function(d) {
+      if (Array.prototype.some.call(d.querySelectorAll('.sidebar-item'), function(i) { return i.style.display !== 'none'; })) _sbSet(d, true);
+    });
+    var gt = section.querySelector('.sidebar-group-title');
+    if (gt) gt.style.display = groupVisible ? '' : 'none';
+  });
+
+  if (!anyVisible) {
+    var msg = document.createElement('div');
+    msg.className = 'sidebar-no-results';
+    msg.textContent = 'No pages match \\u201c' + query.trim() + '\\u201d';
+    scroll.appendChild(msg);
+  }
+}
+
+function _filterKey(e) {
+  var items = _getVisibleItems();
+  if (!items.length) return;
+  var input = document.getElementById('sidebar-filter');
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    _filterIdx = Math.min(_filterIdx + 1, items.length - 1);
+    _updateFilterActive();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (_filterIdx <= 0) { _filterIdx = -1; _updateFilterActive(); return; }
+    _filterIdx--;
+    _updateFilterActive();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (_filterIdx >= 0 && items[_filterIdx]) {
+      var id = items[_filterIdx].dataset.page;
+      input.value = '';
+      _filterSidebar('');
+      loadPage(id, items[_filterIdx]);
+      if (window.innerWidth <= 1024) closeSidebar();
+    } else if (items.length === 1) {
+      var id = items[0].dataset.page;
+      input.value = '';
+      _filterSidebar('');
+      loadPage(id, items[0]);
+      if (window.innerWidth <= 1024) closeSidebar();
+    }
+  } else if (e.key === 'Escape') {
+    if (input.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      input.value = '';
+      _filterSidebar('');
+    }
+  }
+}
+
+function _clearSidebarFilter() {
+  var input = document.getElementById('sidebar-filter');
+  input.value = '';
+  input.focus();
+  _filterSidebar('');
+}
+
+function _escFilter(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
 `;
 }
 
@@ -2802,13 +2945,13 @@ document.addEventListener('click', function(e) {
     closeA11yPanel();
     return;
   }
-  if (btn && (e.target === btn || btn.contains(e.target)) && _OFFLINE) { toggleA11yPanel(); return; }
+  if (btn && (e.target === btn || btn.contains(e.target))) { toggleA11yPanel(); return; }
   var t = e.target.closest ? e.target.closest('[data-a11y]') : null;
-  if (t && _OFFLINE) { a11yToggle(t.dataset.a11y); return; }
+  if (t) { a11yToggle(t.dataset.a11y); return; }
   var sizeBtn = e.target.closest ? e.target.closest('.a11y-size-btn') : null;
-  if (sizeBtn && _OFFLINE) { a11yTextSize(sizeBtn.textContent.trim() === '+' ? 1 : -1); return; }
-  if (e.target.closest && e.target.closest('.a11y-close') && _OFFLINE) { closeA11yPanel(); return; }
-  if (e.target.closest && e.target.closest('.a11y-reset') && _OFFLINE) { a11yReset(); return; }
+  if (sizeBtn) { a11yTextSize(sizeBtn.textContent.trim() === '+' ? 1 : -1); return; }
+  if (e.target.closest && e.target.closest('.a11y-close')) { closeA11yPanel(); return; }
+  if (e.target.closest && e.target.closest('.a11y-reset')) { a11yReset(); return; }
 });
 
 document.addEventListener('keydown', function(e) {
@@ -2823,7 +2966,13 @@ window.a11yReset = a11yReset;
 `;
 }
 
+// Pre-upgrade rules (:not(:defined)) reserve space for components until their module loads.
+// Elements rendered at build time (data-dl-ssr) are already final, so the rules skip them.
 function buildStyles(resolvedTheme = null) {
+  return _buildStylesRaw(resolvedTheme).replace(/:not\(:defined\)/g, ':not(:defined):not([data-dl-ssr])');
+}
+
+function _buildStylesRaw(resolvedTheme = null) {
   const resolved = resolvedTheme ?? resolveSiteThemeSync(null);
   const themeCss = buildThemeCss(resolved, { all: Boolean(resolved.picker) });
   const themeFaces = themeFontFaces(resolved);

@@ -297,8 +297,10 @@ describe('build filesystem behavior', () => {
     const css = await readFile(path.join(dir, 'dist', 'docslit.css'), 'utf8');
     const js = await readFile(path.join(dir, 'dist', 'docslit.js'), 'utf8');
     const app = await readFile(path.join(dir, 'dist', 'docslit-app.js'), 'utf8');
-    // One minify per asset: the stylesheet plus every docslit*.js module (app, full bundle, core, families).
-    const jsCount = (await readdir(path.join(dir, 'dist'))).filter((f) => /^docslit.*\.js$/.test(f)).length;
+    // One minify per asset: the stylesheet plus every docslit*.js module (full bundle and the
+    // plain-named app with its hooks inline, plus the hashed app, hooks, core and family modules
+    // in docslit-assets/).
+    const jsCount = 2 + (await readdir(path.join(dir, 'dist', 'docslit-assets'))).filter((f) => /^docslit.*\.js$/.test(f)).length;
     expect(jsCount).toBeGreaterThan(3);
     const assets = 1 + jsCount;
     expect((await transforms()).sort()).toEqual(['css', ...Array(jsCount).fill('js')]);
@@ -323,7 +325,8 @@ describe('build filesystem behavior', () => {
     const entries = await Promise.all(files.map(async file => ({
       file, data: JSON.parse(await readFile(path.join(assetsDir, file), 'utf8')),
     })));
-    const cssFiles = entries.filter(entry => entry.data.code === currentCss);
+    // docslit.css is the cached minified stylesheet plus the self-hosted @font-face rules.
+    const cssFiles = entries.filter(entry => typeof entry.data.code === 'string' && entry.data.code.length > 1000 && currentCss.startsWith(entry.data.code));
     expect(cssFiles).toHaveLength(2);
     for (const { file } of cssFiles) await writeFile(path.join(assetsDir, file), '{');
     const { stderr } = await runBuild('different-esbuild-version');

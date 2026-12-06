@@ -80,9 +80,33 @@ if(typeof window!=='undefined'){
   window.__docslitRenderAll=_dlWakeAll;
   window.__docslitRenderBefore=_dlRenderBefore;
 }
+// ── Build-time renders ─────────────────────────────────────────────────────
+// Static builds render presentational components into Declarative Shadow DOM and mark them
+// data-dl-ssr (see src/ssr.js); they need no JavaScript. If one upgrades anyway (its family
+// module loaded for another tag on the page), it keeps the build-time render.
+function _dlIsSsr(el){return !!(el.shadowRoot&&el.hasAttribute('data-dl-ssr'));}
+(function(){
+  const base=Object.getPrototypeOf(LitElement.prototype);
+  const update=LitElement.prototype.update;
+  LitElement.prototype.update=function(changed){return _dlIsSsr(this)?base.update.call(this,changed):update.call(this,changed);};
+})();
+// Attach the shadow roots of <template shadowrootmode> elements the parser left inert: content
+// inserted with innerHTML, and browsers without Declarative Shadow DOM.
+function _dlAttachShadows(root){
+  if(!root||!root.querySelectorAll)return;
+  root.querySelectorAll('template[shadowrootmode]').forEach(function(t){
+    const host=t.parentNode;
+    if(!host||!host.attachShadow||host.shadowRoot){t.remove();return;}
+    const sr=host.attachShadow({mode:t.getAttribute('shadowrootmode')==='closed'?'closed':'open'});
+    sr.appendChild(t.content);
+    t.remove();
+    _dlAttachShadows(sr);
+  });
+}
 function _lazy(Base){
   return class extends Base{
     connectedCallback(){
+      if(_dlIsSsr(this))return super.connectedCallback();
       if(this.__dlDeferred)return;
       if(!_dlEager&&this.getRootNode()===document){
         const t=_dlHashTarget();

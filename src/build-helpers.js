@@ -8,8 +8,10 @@ import { fileURLToPath } from 'url';
 import { ensureDir, writeFileIfChanged, copyFileIfChanged, pathExists } from './fs-helpers.js';
 import { getOpenAPIConfig } from './config.js';
 import { parseDoc } from './markdown.js';
-import { buildStylesFile, buildComponentFiles, buildAppFile, LIT_VENDOR_FILES, LIT_VENDOR_DIR } from './template.js';
+import { buildStylesFile, buildComponentFiles, buildAppFile, buildAppHookSource, APP_HOOKS, minifyScript, LIT_VENDOR_FILES, LIT_VENDOR_DIR, ASSET_DIR, hashedAssetName, setAssetNames } from './template.js';
 import { generateOgImages, ogColorsFromTheme } from './og-image.js';
+import { themeFontFiles, fontFaceCss, FONT_DIR } from './fonts.js';
+import { resolveSiteThemeSync } from './themes.js';
 import { isOgImageEnabled } from './build-options.js';
 import { pythonApiFingerprint } from './api-python/site.js';
 import { contentHash, pageCacheKey, readPageCache, writePageCache, readRenderedPageCache, writeRenderedPageCache } from './build-cache.js';
@@ -62,42 +64,90 @@ export async function loadOpenApiIfNeeded(config, cwd) {
   }
 }
 
+/**
+ * Build every shared static asset once. Pages load content-hashed copies from docslit-assets/
+ * (safe to cache for a year: a changed file gets a new name); docslit.css, docslit-app.js,
+ * docslit.js and docslit-vendor/ keep their plain names for anything that links them directly.
+ * Registers the hashed names with the page template. Returns { files: { relPath: source } }.
+ */
 export async function buildSharedAssets({ minify, siteTheme, incremental }) {
-  return Promise.all([
+  const [css, componentFiles, app, vendor] = await Promise.all([
     buildStylesFile({ minify, siteTheme, incremental }),
-    buildComponentFiles({ minify, incremental }),
+    buildComponentFiles({ minify, incremental, hashed: true }),
     buildAppFile('static', { minify, incremental }),
+    readLitVendor(),
   ]);
+  const names = { ...componentFiles.names };
+  const files = { 'docslit-app.js': app, 'docslit.js': componentFiles.files['docslit.js'] };
+  for (const [rel, src] of Object.entries(componentFiles.files)) if (rel !== 'docslit.js') files[rel] = src;
+  // Self-hosted theme fonts sit next to the hashed stylesheet; the plain-named copy reaches them
+  // through docslit-assets/.
+  const faces = themeFontFiles(siteTheme ?? resolveSiteThemeSync(null));
+  let hashedCss = css;
+  files['docslit.css'] = css;
+  if (faces) {
+    await Promise.all([...new Set(faces.map((f) => f.file))].map(async (file) => {
+      const data = await fs.readFile(path.join(FONT_DIR, file));
+      names[`font:${file}`] = hashedAssetName(file, data);
+      files[names[`font:${file}`]] = data;
+    }));
+    hashedCss = `${css}\n${fontFaceCss(faces, (file) => names[`font:${file}`].slice(ASSET_DIR.length + 1))}`;
+    files['docslit.css'] = `${css}\n${fontFaceCss(faces, (file) => names[`font:${file}`])}`;
+  }
+  // The hashed app script loads search, the sidebar filter and WebMCP from their own files on
+  // first use; the plain-named docslit-app.js keeps them inline.
+  const hookFiles = Object.fromEntries(APP_HOOKS.map((hook) => [hook, null]));
+  await Promise.all(APP_HOOKS.map(async (hook) => {
+    const raw = buildAppHookSource(hook);
+    const src = minify ? await minifyScript(raw, incremental) : raw;
+    const logical = `docslit-h-${hook}.js`;
+    names[logical] = hashedAssetName(logical, src);
+    files[names[logical]] = src;
+    hookFiles[hook] = names[logical].slice(ASSET_DIR.length + 1);
+  }));
+  const hookedApp = await buildAppFile('static', { minify, incremental, hooks: hookFiles });
+  for (const [logical, src] of [['docslit.css', hashedCss], ['docslit-app.js', hookedApp]]) {
+    names[logical] = hashedAssetName(logical, src);
+    files[names[logical]] = src;
+  }
+  for (const [file, src] of Object.entries(vendor)) {
+    files[`${LIT_VENDOR_DIR}/${file}`] = src;
+    names[`${LIT_VENDOR_DIR}/${file}`] = hashedAssetName(file, src);
+    files[names[`${LIT_VENDOR_DIR}/${file}`]] = src;
+  }
+  setAssetNames(names);
+  return { files, names };
 }
 
-export async function writeSharedAssets(outDir, options) {
-  const [css, componentFiles, app] = await buildSharedAssets(options);
-  await Promise.all([
-    writeFileIfChanged(path.join(outDir, 'docslit.css'), css, options.incremental),
-    writeComponentFiles(outDir, componentFiles, options.incremental),
-    writeFileIfChanged(path.join(outDir, 'docslit-app.js'), app, options.incremental),
-    writeLitVendor(outDir, options.incremental),
-  ]);
+export async function writeSharedAssets(outDir, options, outputTracker = null) {
+  await writeSharedFiles(outDir, await buildSharedAssets(options), options.incremental, outputTracker);
 }
 
-/** Write the component modules from buildComponentFiles() into a site (or version) folder. */
-export async function writeComponentFiles(outDir, files, incremental = false) {
-  await Promise.all(Object.entries(files).map(([file, src]) => writeFileIfChanged(path.join(outDir, file), src, incremental)));
+/** Write the files from buildSharedAssets() into a site, version or locale folder. */
+export async function writeSharedFiles(outDir, shared, incremental = false, outputTracker = null) {
+  await ensureDir(path.join(outDir, ASSET_DIR));
+  await ensureDir(path.join(outDir, LIT_VENDOR_DIR));
+  await Promise.all(Object.entries(shared.files).map(async ([rel, src]) => {
+    const dest = path.join(outDir, rel);
+    await writeFileIfChanged(dest, src, incremental);
+    // Hashed files get a new name on every change: track them so incremental builds remove old ones.
+    if (outputTracker && rel.startsWith(ASSET_DIR + '/')) outputTracker.add(dest);
+  }));
 }
 
 const VENDOR_SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'vendor');
 
-/** Copy the Lit bundles the page import map points at into <outDir>/docslit-vendor/. */
-export async function writeLitVendor(outDir, incremental = false) {
-  const dest = path.join(outDir, LIT_VENDOR_DIR);
-  await ensureDir(dest);
+/** The Lit bundles the page import map points at, keyed by file name. */
+export async function readLitVendor() {
+  const out = {};
   await Promise.all(Object.values(LIT_VENDOR_FILES).map(async (file) => {
     const src = path.join(VENDOR_SRC, file);
     if (!await pathExists(src)) {
       throw new Error(`Missing ${path.relative(process.cwd(), src)}: run \`npm run vendor\` to bundle Lit before building.`);
     }
-    await copyFileIfChanged(src, path.join(dest, file), incremental);
+    out[file] = await fs.readFile(src, 'utf8');
   }));
+  return out;
 }
 
 export function collectOgJobs(pagesData, { buildOptions, siteName, ogColors, outDir, toLabel }) {
@@ -125,7 +175,9 @@ export async function generateOgImagesForPages(jobs, { incremental = false, onOu
 let rendererFingerprint;
 async function getRendererFingerprint() {
   if (!rendererFingerprint) {
-    const files = ['template.js', 'build.js', 'build-helpers.js', 'build-options.js', 'sidebar.js', 'config.js', 'themes.js', 'agent-docs.js', 'site-config.js', 'i18n.js'];
+    // Pages carry build-time renders of the components (ssr.js), so their sources count too.
+    const files = ['template.js', 'build.js', 'build-helpers.js', 'build-options.js', 'sidebar.js', 'config.js', 'themes.js', 'agent-docs.js', 'site-config.js', 'i18n.js', 'ssr.js',
+      ...(await fs.readdir(new URL('./components/', import.meta.url))).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map((f) => `components/${f}`)];
     const contents = await Promise.all(files.map(file => fs.readFile(new URL(`./${file}`, import.meta.url), 'utf8')));
     rendererFingerprint = contentHash(contents.join('\0'));
   }

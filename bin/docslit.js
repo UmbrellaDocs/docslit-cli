@@ -10,6 +10,19 @@ const pkg = JSON.parse(readFileSync(path.join(__dirname, '../package.json'), 'ut
 const args = process.argv.slice(2);
 const command = args[0];
 
+// Errors in the user's project (such as invalid frontmatter) carry `userError`: print the
+// message and the suggested fix, not a stack trace.
+process.on('uncaughtException', (err) => {
+  if (!err?.userError) {
+    console.error(err);
+    process.exit(1);
+  }
+  console.error(`\n  ✗ ${err.message}`);
+  if (err.fix) console.error(`    ${err.fix}`);
+  console.error('');
+  process.exit(1);
+});
+
 const { renderMainHelp, renderCommandHelp, commandNames } = await import('../src/help.js');
 const help = renderMainHelp(pkg.version);
 

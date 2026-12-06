@@ -306,11 +306,10 @@ describe('offline build', () => {
 
   it('offline click handlers read data-page, not the #id href', async () => {
     const app = await buildOfflineAppFile({ minify: false });
-    expect(app).toContain('loadPage(navBtn.dataset.page)');
-    expect(app).toContain('loadPage(this.dataset.page)');
-    expect(app).not.toMatch(/loadPage\((navBtn|this)\.getAttribute\('href'\)\)/);
+    expect(app).toContain('loadPage(page.dataset.page');
+    expect(app).not.toMatch(/loadPage\([a-z]+\.getAttribute\('href'\)\)/);
     // Prev/next links carry the id for that handler and a working #id href.
-    expect(app).toContain(`'<a class="page-nav-btn" data-page="' + pid + '" href="' + phref + '"'`);
+    expect(app).toContain(`'<a class="page-nav-btn" data-page="' + pid + '" href="' + phref + '">`);
     expect(app).toContain("_OFFLINE ? '#' + prev.dataset.page");
   });
 });
@@ -533,7 +532,7 @@ describe('agent skills output', () => {
     expect(await fs.readFile(path.join(dist, '_headers'), 'utf8')).toContain(
       '  Link: </docs/llms.txt>; rel="describedby llms-txt"; type="text/plain", </docs/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n');
     const vj = await fs.readJson(path.join(dist, 'vercel.json'));
-    expect(vj.headers.at(-1).headers[0].value).toContain('rel="agent-skills"');
+    expect(vj.headers.find((h) => h.source === '/docs/(.*)').headers[0].value).toContain('rel="agent-skills"');
   }, 180000);
 
   it('lists the generated site skill when the project has none', async () => {

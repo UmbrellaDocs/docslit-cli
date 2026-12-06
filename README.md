@@ -181,6 +181,38 @@ including output from older DocsLit versions, may remain. Use a clean build
 when a guaranteed clean output is needed. `docslit cache clean` removes cached
 build results without removing generated output or its ownership records.
 
+Pages load only what they use. Assets are content-hashed into `docslit-assets/`
+and served with year-long immutable caching (the build writes the `_headers`
+and `vercel.json` rules). Theme fonts are self-hosted. Presentational components
+(callouts, cards, steps and the like) are rendered into the HTML at build time,
+so they need no JavaScript; set `build.prerender: false` to render them in the
+browser instead. Search, the sidebar filter and WebMCP load on first use.
+
+### Content Security Policy
+
+Pages carry no inline event handlers, so they can run under a strict
+Content-Security-Policy. Set `build.csp` to add one to every page:
+
+```json
+{ "build": { "csp": true } }
+```
+
+Each page gets a `<meta http-equiv="Content-Security-Policy">` whose
+`script-src` allows the site's own files, the SHA-256 hash of each inline
+script on that page, the origins of external scripts the page links (such as
+an analytics loader) and the pinned Mermaid build. `object-src` and `base-uri`
+are locked down; styles, images, fonts and requests are left alone. A meta
+policy is used because each page's inline scripts differ, so it works on any
+static host. If a third-party script loads more scripts from another origin
+(PostHog, for example), list that origin:
+
+```json
+{ "build": { "csp": { "scriptSrc": ["https://us-assets.i.posthog.com"] } } }
+```
+
+Inline `<script>` blocks and `on…=` attributes in your own Markdown are hashed
+too, but scripts that a page's own JavaScript writes into the page are blocked.
+
 Use `--profile` for phase timings. To benchmark a project, run
 `npm run benchmark -- warm-minimal --project /path/to/project --out bench-minimal --runs 3`.
 The warm scenario performs an untimed warm-up; its incremental builds preserve

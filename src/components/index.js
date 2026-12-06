@@ -86,7 +86,7 @@ function topLevelNames(src) {
  * its tags is in the page, including content inserted later (client-side navigation).
  * Returns { core, chunks: { name: source }, tagChunks: { tag: name } }.
  */
-export function buildComponentChunks() {
+export function buildComponentChunks(chunkFiles = null) {
   const coreScope = PRELUDE + shared;
   const helpers = [...new Set(topLevelNames(coreScope))];
   const tagChunks = {};
@@ -95,7 +95,9 @@ export function buildComponentChunks() {
     const clash = topLevelNames(src).filter((n) => helpers.includes(n));
     if (clash.length) throw new Error(`components/${name}.js redeclares core helper(s): ${clash.join(', ')}`);
     for (const m of src.matchAll(/customElements\.define\(\s*'(wc-[a-z0-9-]+)'/g)) tagChunks[m[1]] = name;
-    chunks[name] = `${LIT_IMPORTS}import { ${helpers.join(', ')} } from './docslit-core.js';
+    // Family modules reach the core through the page import map ("docslit-core"), so the core's
+    // file name can carry a content hash without every family module changing with it.
+    chunks[name] = `${LIT_IMPORTS}import { ${helpers.join(', ')} } from 'docslit-core';
 ${src}`;
   }
   const core = `${LIT_IMPORTS}${coreScope}
@@ -103,16 +105,19 @@ ${icon}
 
 // ── Component loader ───────────────────────────────────────────────────────
 const _DL_CHUNKS = ${JSON.stringify(tagChunks)};
+const _DL_FILES = ${JSON.stringify(Object.fromEntries(Object.keys(CATEGORIES).map((n) => [n, chunkFiles?.[n] || `docslit-c-${n}.js`])))};
 const _dlRequested = new Set();
 function _dlLoadFor(root) {
   if (!root || !root.querySelectorAll) return;
   const need = new Set();
-  const consider = (el) => { const c = _DL_CHUNKS[el.localName]; if (c && !_dlRequested.has(c) && !customElements.get(el.localName)) need.add(c); };
+  // Build-time renders (data-dl-ssr) need no module; inert shadow-root templates are attached first.
+  _dlAttachShadows(root.localName === 'template' ? null : root);
+  const consider = (el) => { const c = _DL_CHUNKS[el.localName]; if (c && !el.hasAttribute('data-dl-ssr') && !_dlRequested.has(c) && !customElements.get(el.localName)) need.add(c); };
   if (root.localName) consider(root);
   for (const el of root.querySelectorAll(':not(:defined)')) consider(el);
   for (const c of need) {
     _dlRequested.add(c);
-    import(new URL('./docslit-c-' + c + '.js', import.meta.url).href).catch((e) => {
+    import(new URL('./' + _DL_FILES[c], import.meta.url).href).catch((e) => {
       _dlRequested.delete(c);
       console.error('DocsLit: could not load components (' + c + ')', e);
     });
@@ -131,6 +136,7 @@ export { ${helpers.join(', ')} };
 /** Component families a page needs, from the wc-* tags in its HTML (for <link rel="modulepreload">). */
 export function chunksForHtml(html, tagChunks) {
   const out = new Set();
-  for (const m of String(html).matchAll(/<(wc-[a-z0-9-]+)/g)) if (tagChunks[m[1]]) out.add(tagChunks[m[1]]);
+  // Elements rendered at build time (data-dl-ssr) need no module.
+  for (const m of String(html).matchAll(/<(wc-[a-z0-9-]+)([^>]*)>/g)) if (tagChunks[m[1]] && !/\sdata-dl-ssr[\s>=]|\sdata-dl-ssr$/.test(m[2])) out.add(tagChunks[m[1]]);
   return [...out];
 }

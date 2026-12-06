@@ -1,7 +1,12 @@
 import fs from './fsx.js';
 import path from 'path';
 import pc from './term-colors.js';
-import matter, { titleFromMarkdown } from './frontmatter.js';
+import matter, { titleFromMarkdown, splitFrontmatter } from './frontmatter.js';
+
+/** Frontmatter and body; invalid frontmatter (reported by checkFrontmatter) reads as none. */
+function safeMatter(raw) {
+  try { return matter(raw); } catch { return { data: {}, content: splitFrontmatter(raw).content }; }
+}
 import { defaultConfigFor } from './config.js';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -247,7 +252,7 @@ async function checkAuthoringPreprocessor(cache, files, dir, config, issues) {
   for (const file of files) {
     const rel = path.relative(dir, file);
     const raw = (await getFile(cache, file)).raw;
-    const parsed = matter(raw);
+    const parsed = safeMatter(raw);
     const pageAttrs = (parsed.data?.attributes && typeof parsed.data.attributes === 'object') ? parsed.data.attributes : {};
     const body = parsed.content;
     const bodySafe = stripProtectedContent(body);
@@ -313,7 +318,7 @@ async function checkAuthoringPreprocessor(cache, files, dir, config, issues) {
         issues.push(issue('error', rel, lineOf(body, includeMatch.index) + bodyLineOffset,
           `Nested include found in reusable target: docs/${normalized}`));
       }
-      const includeFm = matter(includeRaw);
+      const includeFm = safeMatter(includeRaw);
       if (Object.keys(includeFm.data || {}).length > 0) {
         issues.push(issue('warning', path.relative(dir, absTarget), 1,
           'Frontmatter in reusable file is ignored by wc-include'));
@@ -604,7 +609,7 @@ async function checkFrontmatter(cache, files, dir, issues, config = null) {
     try {
       fm = matter(src);
     } catch (e) {
-      issues.push(issue('error', rel, null, `Frontmatter parse error: ${e.message}`));
+      issues.push(issue('error', rel, e.line ?? null, e.message, { code: 'frontmatter-invalid', fix: e.fix || undefined }));
       continue;
     }
     const data = fm.data || {};
@@ -684,11 +689,11 @@ function parseHast(src) {
 async function getFile(cache, file) {
   let rec = cache.files.get(file);
   if (!rec) {
-    rec = { file, raw: await fs.readFile(file, 'utf8'), _body: undefined, _bodyErr: null };
+    rec = { file, raw: await fs.readFile(file, 'utf8'), _body: undefined };
     rec.body = function body() {
-      if (rec._bodyErr) throw rec._bodyErr;
       if (rec._body === undefined) {
-        try { rec._body = matter(rec.raw).content; } catch (e) { rec._bodyErr = e; throw e; }
+        // Invalid frontmatter is reported by checkFrontmatter; the other checks still read the body.
+        try { rec._body = matter(rec.raw).content; } catch { rec._body = splitFrontmatter(rec.raw).content; }
       }
       return rec._body;
     };

@@ -247,7 +247,13 @@ function lintFile({ raw, rel, isReusable, cfg, push }) {
   const fmMatch = /^﻿?---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(raw);
   if (fmMatch) {
     fmEnd = fmMatch[0].split('\n').length - (fmMatch[2] === '' ? 0 : 1);
-    try { data = parseFrontmatter(raw).data || {}; } catch { fmOk = false; }
+    try {
+      data = parseFrontmatter(raw).data || {};
+    } catch (e) {
+      // Without readable frontmatter the frontmatter rules cannot run: say so instead of passing.
+      fmOk = false;
+      push({ level: 'error', code: 'frontmatter-invalid', file: rel, line: e.line || 1, message: e.message, fix: e.fix || 'Fix the YAML between the --- lines' });
+    }
   }
   const a = analyze(raw, fmEnd);
   const dir = parseDirectives(a.inline);

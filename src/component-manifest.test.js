@@ -139,7 +139,9 @@ describe('component manifest', () => {
     // reading each wc-tab's `label`) count as long as SOME manifest entry
     // documents the name; `this.getAttribute(..)` reads must be documented on the
     // component's own entry.
-    const GLOBAL = new Set(['id', 'class', 'style', 'slot']);
+    // data-dl-ssr marks build-time renders and shadowrootmode is the Declarative Shadow DOM
+    // template attribute: both are written by the build, not by authors.
+    const GLOBAL = new Set(['id', 'class', 'style', 'slot', 'data-dl-ssr', 'shadowrootmode']);
     const documented = new Set(manifest.flatMap((c) => c.attributes.map((a) => a.name)));
     const problems = [];
     for (const { file, src } of readComponentSources()) {
