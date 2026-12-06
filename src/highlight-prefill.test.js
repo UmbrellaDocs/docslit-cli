@@ -33,9 +33,13 @@ describe('collectFences', () => {
 });
 
 describe('pageGrammars', () => {
-  it('lists every fence language, including nested ones, and null without a top-level fence', () => {
+  it('lists every fence language, including nested and indented ones, and null without any', () => {
     expect(pageGrammars('````md\n```rs\nfn main() {}\n```\n````').sort()).toEqual(['md', 'rs']);
-    expect(pageGrammars('- item\n  ```js\n  a\n  ```')).toBeNull();
+    // A fence inside a list item must load its grammar too, or the block is highlighted only
+    // when another page happened to load that grammar first.
+    expect(pageGrammars('- item\n  ```js\n  a\n  ```')).toEqual(['js']);
+    expect(pageGrammars('~~~py\nx = 1\n~~~')).toEqual(['py']);
+    expect(pageGrammars('No code here.')).toBeNull();
   });
 });
 

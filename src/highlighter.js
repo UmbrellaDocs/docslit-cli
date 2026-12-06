@@ -15,6 +15,16 @@ let cacheDirty = 0;
 const FLUSH_DELAY_MS = 2000;
 let flushTimer = null;
 let flushing = null;
+// Parse workers (src/workers/parse-worker.js) read the disk cache but never write it: they hand
+// their new entries to the main thread, which owns the file.
+let persist = true;
+let recorded = null;
+// Parse workers first try a page without loading its grammars, from highlights the main thread
+// already made: compiling every grammar in every worker costs more than the parse itself.
+// A block that is not in the cache then sets grammarMiss, and the worker parses the page again
+// with deferGrammars off, so the output is the same either way.
+let deferGrammars = false;
+let grammarMiss = false;
 
 
 function getCachePath() {
@@ -38,6 +48,7 @@ async function readDiskCache() {
 }
 
 async function saveDiskCache() {
+  if (!persist) return;
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
   if (flushing) await flushing;
   if (!cacheDirty) return;
@@ -54,6 +65,7 @@ async function saveDiskCache() {
 
 /** Save FLUSH_DELAY_MS after the last new entry (keeps the dev server's cache fresh). Unref'd: never delays exit. */
 function scheduleFlush() {
+  if (!persist) return;
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = setTimeout(() => { flushTimer = null; saveDiskCache().catch(() => {}); }, FLUSH_DELAY_MS);
   flushTimer.unref?.();
@@ -62,6 +74,32 @@ function scheduleFlush() {
 /** Persist new highlight results now. */
 export function flushHighlightCache() {
   return saveDiskCache();
+}
+
+/** Stop writing the disk cache and record new entries for takeNewHighlights() instead. */
+export function recordHighlightsInsteadOfSaving() {
+  persist = false;
+  recorded = new Map();
+}
+
+/** Entries highlighted since the last call (only after recordHighlightsInsteadOfSaving()). */
+export function takeNewHighlights() {
+  if (!recorded) return [];
+  const out = [...recorded];
+  recorded.clear();
+  return out;
+}
+
+/** Skip grammar loading in ensureLangs() and report cache misses instead (parse workers). */
+export function setDeferGrammars(on) {
+  deferGrammars = !!on;
+}
+
+/** True if a highlight was missed because grammars were deferred; resets the flag. */
+export function takeGrammarMiss() {
+  const missed = grammarMiss;
+  grammarMiss = false;
+  return missed;
 }
 
 /** Load the on-disk cache (once) so callers can skip blocks highlighted by an earlier build. */
@@ -114,7 +152,7 @@ export async function initHighlighter() {
 
 export async function ensureLangs(src) {
   const langs = pageGrammars(src);
-  if (!langs) return;
+  if (!langs || deferGrammars) return;
   await ensureHighlighter();
   const loaded = highlighter.getLoadedLanguages();
   const needed = langs.filter((l) => !loaded.includes(l) && l in bundledLanguages);
@@ -124,6 +162,12 @@ export async function ensureLangs(src) {
 }
 
 export function highlight(code, lang) {
+  if (deferGrammars && lang) {
+    const hit = highlightCache.get(highlightKey(code, lang));
+    if (hit !== undefined) return hit;
+    grammarMiss = true;
+    return null;
+  }
   if (!highlighter || !lang) return null;
   const key = highlightKey(code, lang);
   const cached = highlightCache.get(key);
@@ -131,6 +175,7 @@ export function highlight(code, lang) {
   try {
     const result = renderHighlight(highlighter, code, lang);
     highlightCache.set(key, result);
+    recorded?.set(key, result);
     cacheDirty++;
     scheduleFlush();
     return result;

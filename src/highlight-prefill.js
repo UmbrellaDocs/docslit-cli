@@ -173,12 +173,13 @@ export function highlightInWorkers(blocks, size) {
 
 /**
  * Pre-highlight the code blocks of `sources` (Markdown strings) in parallel.
- * Returns { blocks, workers, primed } for reporting; a no-op when there is little to do.
+ * Returns { blocks, workers, primed, entries } (entries: the [key, html] results, for parse
+ * workers); a no-op when there is little to do.
  */
 export async function prefillHighlights(sources) {
   const blocks = await pendingRequests(sources);
   const size = workerCount(blocks);
-  if (!size || !blocks.length) return { blocks: blocks.length, workers: 0, primed: 0 };
+  if (!size || !blocks.length) return { blocks: blocks.length, workers: 0, primed: 0, entries: [] };
   const results = await highlightInWorkers(blocks, size);
-  return { blocks: blocks.length, workers: size, primed: primeHighlightCache(results) };
+  return { blocks: blocks.length, workers: size, primed: primeHighlightCache(results), entries: results };
 }

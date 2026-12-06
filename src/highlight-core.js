@@ -31,10 +31,9 @@ export function renderHighlight(highlighter, code, lang) {
  * Grammars a page needs, as ensureLangs() loads them: every fence language in the source
  * (nested fences included, so embedded code is coloured), hand-written wc-code-block /
  * wc-code-tab languages, and mdx for Markdown fences that show wc-* markup.
- * Returns null when the page has no top-level backtick fence (ensureLangs then loads nothing).
+ * Returns null when the page names no language (ensureLangs then loads nothing).
  */
 export function pageGrammars(src) {
-  if (!/^`{3,}(\S+)/m.test(src)) return null;
   const out = new Set();
   let m;
   const re = /^[ \t]*(?:`{3,}|~{3,})([^\s`]+)/gm;
@@ -43,5 +42,5 @@ export function pageGrammars(src) {
   while ((m = attrRe.exec(src)) !== null) out.add(grammarName(m[1]));
   if (/<wc-/.test(src) && /^[ \t]*(?:`{3,}|~{3,})(?:markdown|md)?[ \t]*$/m.test(src)) out.add('mdx');
   out.delete('');
-  return [...out];
+  return out.size ? [...out] : null;
 }
