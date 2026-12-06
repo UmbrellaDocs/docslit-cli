@@ -14,7 +14,8 @@ import { sidebarLabel } from './sidebar.js';
 import { writeUpdateFeeds } from './changelog.js';
 import { hasTabs, tabIdForPage, tabLandingId, walkPages, pageNavMeta, isNoindexMeta, isSearchableMeta, collectHiddenIds } from './navigation.js';
 import { pageClientInfo, withApiTab } from './nav-chrome.js';
-import { renderShell, renderPage, buildOfflineThemeInitFile, buildOfflineAppFile, isEsbuildAvailable, LIT_VENDOR_FILES } from './template.js';
+import { assetCacheVercelHeaders, assetCacheHeadersBlock } from './asset-cache.js';
+import { renderShell, renderPage, buildOfflineThemeInitFile, buildOfflineAppFile, isEsbuildAvailable, LIT_VENDOR_FILES, ASSET_DIR } from './template.js';
 import * as yaml from 'js-yaml';
 import { skillsEnabled, writeSiteSkills, SKILLS_INDEX_PATH, SKILL_MD_PATH } from './site-skills.js';
 import { resolveSiteTheme } from './themes.js';
@@ -50,8 +51,7 @@ import {
   loadOpenApiIfNeeded,
   buildSharedAssets,
   writeSharedAssets,
-  writeLitVendor,
-  writeComponentFiles,
+  writeSharedFiles,
   collectOgJobs,
   generateOgImagesForPages,
   writePageHtmlBatch,
@@ -426,6 +426,8 @@ export async function build({
     await buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions, siteTheme, hooks, basePath, profiler, outputTracker });
   }
 
+  if (!offline) await writeAssetCacheHeaders(outDir, basePath);
+
   await shutdownOgImagePool();
   profiler.start('cleanup');
   await outputTracker.finish(buildOptions.incremental);
@@ -572,7 +574,7 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
     console.log(`  ${pc.green('✓')} Built ${built} page${built !== 1 ? 's' : ''} (offline)${draftNote}${skippedNote}`);
   } else {
     profiler.start('minify');
-    await writeSharedAssets(outDir, { minify, siteTheme, incremental });
+    await writeSharedAssets(outDir, { minify, siteTheme, incremental }, outputTracker);
     profiler.end('minify');
 
     const publishedIds = Object.keys(pagesData);
@@ -776,9 +778,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
   }
 
   profiler.start('minify');
-  const [sharedCss, sharedComponents, sharedApp] = offline
-    ? [null, null, null]
-    : await buildSharedAssets({ minify, siteTheme, incremental });
+  const sharedAssets = offline ? null : await buildSharedAssets({ minify, siteTheme, incremental });
   profiler.end('minify');
   const vendorData = offline ? await _loadVendorData() : null;
   const defaultTitleMap = buildTitleMap(defaultPagesData);
@@ -808,10 +808,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
     outputTracker.add(path.join(defaultDir, 'search-index.js'));
     for (const id of Object.keys(defaultPagesData)) outputTracker.add(path.join(defaultDir, 'pages', _pageFileName(id)));
   } else {
-    await writeFileIfChanged(path.join(defaultDir, 'docslit.css'), sharedCss, incremental);
-    await writeComponentFiles(defaultDir, sharedComponents, incremental);
-    await writeFileIfChanged(path.join(defaultDir, 'docslit-app.js'), sharedApp, incremental);
-    await writeLitVendor(defaultDir, incremental);
+    await writeSharedFiles(defaultDir, sharedAssets, incremental, outputTracker);
     // Copy FlexSearch into version dir
     const flexSrc = path.join(__dirname, 'vendor', 'flexsearch.js');
     if (buildOptions.searchIndex && await pathExists(flexSrc)) {
@@ -964,10 +961,7 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
       outputTracker.add(path.join(versionDir, 'search-index.js'));
       for (const id of Object.keys(versionPagesData)) outputTracker.add(path.join(versionDir, 'pages', _pageFileName(id)));
     } else {
-      await writeFileIfChanged(path.join(versionDir, 'docslit.css'), sharedCss, incremental);
-      await writeComponentFiles(versionDir, sharedComponents, incremental);
-      await writeFileIfChanged(path.join(versionDir, 'docslit-app.js'), sharedApp, incremental);
-      await writeLitVendor(versionDir, incremental);
+      await writeSharedFiles(versionDir, sharedAssets, incremental, outputTracker);
       const flexSrcV = path.join(__dirname, 'vendor', 'flexsearch.js');
       if (buildOptions.searchIndex && await pathExists(flexSrcV)) {
         await copyFileIfChanged(flexSrcV, path.join(versionDir, 'flexsearch.js'), incremental);
@@ -1553,6 +1547,7 @@ export function onRequest(context) {
         source: `${sourcePrefix}/(.*)`,
         headers: discovery.map(([key, value]) => ({ key, value })),
       }] : []),
+      ...assetCacheVercelHeaders(sourcePrefix),
     ],
     // Pretty URLs (/guide/setup -> guide/setup.html). Accept: text/markdown is handled by
     // the root middleware.js from \`docslit deploy --vercel\`: a vercel.json rewrite never
@@ -1563,16 +1558,56 @@ export function onRequest(context) {
 
   let headersFile = '/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: noindex\n';
   if (discovery.length) headersFile += `\n/*\n${discovery.map(([key, value]) => `  ${key}: ${value}\n`).join('')}`;
+  // Keep the asset caching block from the last build (writeAssetCacheHeaders refreshes it at the
+  // end), so an incremental build that changes nothing leaves _headers untouched.
+  const headersPath = path.join(outDir, '_headers');
+  if (incremental && await pathExists(headersPath)) {
+    headersFile += (await fs.readFile(headersPath, 'utf8')).match(ASSET_BLOCK_RE)?.[0] || '';
+  }
 
   await Promise.all([
     writeFileIfChanged(path.join(outDir, '_middleware.js'), middleware, incremental),
     ensureDir(path.join(outDir, 'functions')).then(() =>
       writeFileIfChanged(path.join(outDir, 'functions', '_middleware.js'), middleware, incremental)),
     refreshProjectMiddleware(cwd, middleware),
-    writeFileIfChanged(path.join(outDir, '_headers'), headersFile, incremental),
+    writeFileIfChanged(headersPath, headersFile, incremental),
     writeFileIfChanged(path.join(outDir, 'vercel.json'), JSON.stringify(vercelConfig, null, 2) + '\n', incremental),
   ]);
   console.log(`  ${pc.green('✓')} Generated _middleware.js, functions/_middleware.js + _headers + vercel.json (content negotiation for ${mdPaths.size} pages)`);
+}
+
+const ASSET_BLOCK_RE = /\n?# BEGIN DocsLit asset caching\r?\n[\s\S]*?# END DocsLit asset caching(?:\r?\n|$)/g;
+
+/** Folders below outDir (any depth up to 4) named docslit-assets, as URL paths like "/v2/docslit-assets". */
+async function findAssetDirs(outDir) {
+  const found = [];
+  async function walk(dir, rel, depth) {
+    let entries;
+    try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const childRel = `${rel}/${e.name}`;
+      if (e.name === ASSET_DIR) found.push(childRel);
+      else if (depth < 4 && !e.name.startsWith('.') && e.name !== 'node_modules') await walk(path.join(dir, e.name), childRel, depth + 1);
+    }
+  }
+  await walk(outDir, '', 0);
+  return found.sort();
+}
+
+/**
+ * Hashed assets never change under the same name, so let browsers and CDNs keep them for a year
+ * without revalidating. _headers (Netlify, Cloudflare Pages) gets one rule per docslit-assets/
+ * folder the build wrote; vercel.json covers them with patterns (see asset-cache.js).
+ */
+async function writeAssetCacheHeaders(outDir, basePath = '') {
+  const dirs = (await findAssetDirs(outDir)).map((d) => `${basePath || ''}${d}`);
+  if (!dirs.length) return;
+  const headersPath = path.join(outDir, '_headers');
+  if (!await pathExists(headersPath)) return;
+  let text = (await fs.readFile(headersPath, 'utf8')).replace(ASSET_BLOCK_RE, '');
+  if (text && !text.endsWith('\n')) text += '\n';
+  await writeFileIfChanged(headersPath, text + (text ? '\n' : '') + assetCacheHeadersBlock(dirs), true);
 }
 
 async function generateAgentJson({ config, pageIds, pagesData = null, outDir, versionConfig = null, buildOptions = {}, changesMd = false, skills = false }) {
@@ -2137,7 +2172,7 @@ async function buildLocalePages({ config, cwd, outDir, locale, i18n, siteTheme, 
 
   if (pagesUseMath(localePagesData)) await writeKatexAssets(localeOutDir);
   // Copy shared CSS/JS/app into locale dir
-  await writeSharedAssets(localeOutDir, { minify, siteTheme, incremental });
+  await writeSharedAssets(localeOutDir, { minify, siteTheme, incremental }, outputTracker);
 
   if (built) {
     console.log(`  ${pc.green('✓')} Built ${built} page${built !== 1 ? 's' : ''} for locale ${pc.cyan(locale)}`);

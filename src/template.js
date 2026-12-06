@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { buildComponents, buildComponentChunks, chunksForHtml } from './components/index.js';
 import { codePreUpgradeCss } from './components/code.js';
 import { componentPageCss } from './components/page-css.js';
@@ -395,7 +396,7 @@ ${htmlTag}
   ${chrome.analytics}
   <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
   ${buildFontLinks(resolvedTheme)}
-  <link rel="stylesheet" href="${assetPrefix}docslit.css">
+  <link rel="stylesheet" href="${assetPrefix}${_asset('docslit.css')}">
   ${htmlUsesMath(html) ? `<link rel="stylesheet" href="${assetPrefix}katex/katex.min.css">` : ''}
   ${chrome.layoutStyle}
   ${chrome.cssLink}
@@ -425,14 +426,14 @@ ${pdfManifest ? `<script>window.__DOCSLIT_PDF__ = ${JSON.stringify(pdfManifest)}
 <script>window.__DOCSLIT_PAGE_ID__ = ${JSON.stringify(id)};</script>
 <script type="importmap">${importMap}</script>
 <!--docslit-preload-->
-<script type="module" src="${assetPrefix}docslit-core.js"></script>
-<script defer src="${assetPrefix}docslit-app.js"></script>
+<script type="module" src="${assetPrefix}${_asset('docslit-core.js')}"></script>
+<script defer src="${assetPrefix}${_asset('docslit-app.js')}"></script>
 </body>
 </html>`;
   // Static pages load the small core module, which imports each component family on demand.
   // Preload the families this page uses so they download in parallel with the core.
   const preloads = chunksForHtml(page, _componentTagChunks())
-    .map((c) => `<link rel="modulepreload" href="${assetPrefix}docslit-c-${c}.js">`).join('\n');
+    .map((c) => `<link rel="modulepreload" href="${assetPrefix}${_asset(`docslit-c-${c}.js`)}">`).join('\n');
   return page.replace('<!--docslit-preload-->', preloads);
 }
 
@@ -456,13 +457,54 @@ export async function buildComponentsFile(mode = 'static', { minify = false, inc
  * Component modules of a static build, keyed by file name: the full bundle (docslit.js, kept for
  * anything that loads it directly), the core module pages load (docslit-core.js) and one module
  * per component family (docslit-c-<family>.js). All are written next to each other.
+ * With hashed: true, the core and family modules are named by content hash under docslit-assets/
+ * and the result is { files: { relPath: source }, names: { 'docslit-core.js': relPath, ... } }.
  */
-export async function buildComponentFiles({ minify = false, incremental = false } = {}) {
-  const { core, chunks } = buildComponentChunks();
-  const entries = [['docslit.js', buildComponents()], ['docslit-core.js', core], ...Object.entries(chunks).map(([name, src]) => [`docslit-c-${name}.js`, src])];
-  const out = await Promise.all(entries.map(async ([file, src]) => [file, minify ? await _minifyJS(src, incremental) : src]));
-  return Object.fromEntries(out);
+export async function buildComponentFiles({ minify = false, incremental = false, hashed = false } = {}) {
+  const min = (src) => (minify ? _minifyJS(src, incremental) : src);
+  if (!hashed) {
+    const { core, chunks } = buildComponentChunks();
+    const entries = [['docslit.js', buildComponents()], ['docslit-core.js', core], ...Object.entries(chunks).map(([name, src]) => [`docslit-c-${name}.js`, src])];
+    const out = await Promise.all(entries.map(async ([file, src]) => [file, await min(src)]));
+    return Object.fromEntries(out);
+  }
+  // Family modules don't name the core (they import it through the import map), so hash them
+  // first, then build the core with their hashed names in its loader table.
+  const { chunks } = buildComponentChunks();
+  const files = { 'docslit.js': await min(buildComponents()) };
+  const names = {};
+  const chunkFiles = {};
+  await Promise.all(Object.entries(chunks).map(async ([name, src]) => {
+    const code = await min(src);
+    const rel = hashedAssetName(`docslit-c-${name}.js`, code);
+    names[`docslit-c-${name}.js`] = rel;
+    chunkFiles[name] = rel.slice(ASSET_DIR.length + 1);
+    files[rel] = code;
+  }));
+  const core = await min(buildComponentChunks(chunkFiles).core);
+  names['docslit-core.js'] = hashedAssetName('docslit-core.js', core);
+  files[names['docslit-core.js']] = core;
+  return { files, names };
 }
+
+// ── Hashed static assets ─────────────────────────────────────────────────────
+// Static pages load content-hashed copies of the shared assets from this folder, so hosts can
+// cache them for a year (Cache-Control: immutable): a changed file always gets a new name.
+export const ASSET_DIR = 'docslit-assets';
+let _assetNames = null;
+
+/** docslit-assets/<base>.<hash>.<ext> for a file's content. */
+export function hashedAssetName(name, src) {
+  const hash = createHash('sha256').update(src).digest('hex').slice(0, 10);
+  const base = name.slice(name.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return `${ASSET_DIR}/${base.slice(0, dot)}.${hash}${base.slice(dot)}`;
+}
+
+/** Set by the build (logical name -> hashed path); null restores the plain names. */
+export function setAssetNames(names) { _assetNames = names; }
+
+function _asset(name) { return _assetNames?.[name] || name; }
 
 export async function buildAppFile(mode = 'static', { minify = false, incremental = false } = {}) {
   const loaderScript = mode === 'dev' ? buildDevLoader() : buildStaticLoader();
@@ -505,8 +547,10 @@ export function buildImportMap(mode, vendorData = null, assetPrefix = '') {
   for (const [key, file] of Object.entries(LIT_VENDOR_FILES)) {
     if (mode === 'dev') imports[key] = `/vendor/${file}`;
     else if (vendorData) imports[key] = 'data:text/javascript;base64,' + Buffer.from(vendorData[key]).toString('base64');
-    else imports[key] = `${assetPrefix || './'}${LIT_VENDOR_DIR}/${file}`;
+    else imports[key] = `${assetPrefix || './'}${_asset(`${LIT_VENDOR_DIR}/${file}`)}`;
   }
+  // Static family modules import the shared helpers as "docslit-core" (see components/index.js).
+  if (mode !== 'dev' && !vendorData) imports['docslit-core'] = `${assetPrefix || './'}${_asset('docslit-core.js')}`;
   return JSON.stringify({ imports });
 }
 

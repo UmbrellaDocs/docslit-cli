@@ -533,7 +533,7 @@ describe('agent skills output', () => {
     expect(await fs.readFile(path.join(dist, '_headers'), 'utf8')).toContain(
       '  Link: </docs/llms.txt>; rel="describedby llms-txt"; type="text/plain", </docs/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n');
     const vj = await fs.readJson(path.join(dist, 'vercel.json'));
-    expect(vj.headers.at(-1).headers[0].value).toContain('rel="agent-skills"');
+    expect(vj.headers.find((h) => h.source === '/docs/(.*)').headers[0].value).toContain('rel="agent-skills"');
   }, 180000);
 
   it('lists the generated site skill when the project has none', async () => {

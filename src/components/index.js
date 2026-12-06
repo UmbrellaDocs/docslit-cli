@@ -86,7 +86,7 @@ function topLevelNames(src) {
  * its tags is in the page, including content inserted later (client-side navigation).
  * Returns { core, chunks: { name: source }, tagChunks: { tag: name } }.
  */
-export function buildComponentChunks() {
+export function buildComponentChunks(chunkFiles = null) {
   const coreScope = PRELUDE + shared;
   const helpers = [...new Set(topLevelNames(coreScope))];
   const tagChunks = {};
@@ -95,7 +95,9 @@ export function buildComponentChunks() {
     const clash = topLevelNames(src).filter((n) => helpers.includes(n));
     if (clash.length) throw new Error(`components/${name}.js redeclares core helper(s): ${clash.join(', ')}`);
     for (const m of src.matchAll(/customElements\.define\(\s*'(wc-[a-z0-9-]+)'/g)) tagChunks[m[1]] = name;
-    chunks[name] = `${LIT_IMPORTS}import { ${helpers.join(', ')} } from './docslit-core.js';
+    // Family modules reach the core through the page import map ("docslit-core"), so the core's
+    // file name can carry a content hash without every family module changing with it.
+    chunks[name] = `${LIT_IMPORTS}import { ${helpers.join(', ')} } from 'docslit-core';
 ${src}`;
   }
   const core = `${LIT_IMPORTS}${coreScope}
@@ -103,6 +105,7 @@ ${icon}
 
 // ── Component loader ───────────────────────────────────────────────────────
 const _DL_CHUNKS = ${JSON.stringify(tagChunks)};
+const _DL_FILES = ${JSON.stringify(Object.fromEntries(Object.keys(CATEGORIES).map((n) => [n, chunkFiles?.[n] || `docslit-c-${n}.js`])))};
 const _dlRequested = new Set();
 function _dlLoadFor(root) {
   if (!root || !root.querySelectorAll) return;
@@ -112,7 +115,7 @@ function _dlLoadFor(root) {
   for (const el of root.querySelectorAll(':not(:defined)')) consider(el);
   for (const c of need) {
     _dlRequested.add(c);
-    import(new URL('./docslit-c-' + c + '.js', import.meta.url).href).catch((e) => {
+    import(new URL('./' + _DL_FILES[c], import.meta.url).href).catch((e) => {
       _dlRequested.delete(c);
       console.error('DocsLit: could not load components (' + c + ')', e);
     });

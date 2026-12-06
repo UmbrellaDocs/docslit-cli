@@ -2,6 +2,7 @@
  * docslit deploy — write static hosting recipe files (does not host).
  */
 import path from 'path';
+import { assetCacheVercelHeaders } from './asset-cache.js';
 import fs from './fsx.js';
 import pc from './term-colors.js';
 import { loadConfig, getAllPageIds, getVersionConfig } from './config.js';
@@ -78,6 +79,8 @@ export function vercelJson(outDir, config = {}, basePath = '') {
     headers: [
       { source: `${basePath}/(.*)\\.md`, headers: [{ key: 'Content-Type', value: 'text/markdown; charset=utf-8' }, { key: 'X-Robots-Tag', value: 'noindex' }] },
       ...(discovery.length ? [{ source: `${basePath}/(.*)`, headers: discovery.map(([key, value]) => ({ key, value })) }] : []),
+      // Content-hashed page assets (docslit-assets/ in the site, version and locale folders).
+      ...assetCacheVercelHeaders(basePath),
     ],
   }, null, 2) + '\n';
 }

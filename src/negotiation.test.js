@@ -3,6 +3,7 @@
  * agent-facing outputs an AI-readiness checker reads: llms.txt and vercel.json.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { assetCacheHeadersBlock } from './asset-cache.js';
 import fs from './fsx.js';
 import os from 'os';
 import path from 'path';
@@ -173,7 +174,8 @@ describe('build + deploy --vercel', () => {
   it('dist/_headers marks .md noindex and advertises llms.txt on every response', async () => {
     const headers = await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8');
     expect(headers).toBe('/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: noindex\n'
-      + '\n/*\n  Link: </docs/llms.txt>; rel="describedby llms-txt"; type="text/plain", </docs/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n');
+      + '\n/*\n  Link: </docs/llms.txt>; rel="describedby llms-txt"; type="text/plain", </docs/.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n'
+      + '\n' + assetCacheHeadersBlock(['/docs/docslit-assets']));
   });
 
   it('the generated _middleware.js returns noindex and a canonical Link for Markdown', async () => {
@@ -230,13 +232,14 @@ describe('agent discovery headers', () => {
     return dir;
   };
   const md = '/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: noindex\n';
+  const assets = '\n' + assetCacheHeadersBlock(['/docslit-assets']);
 
   it('omits the /* block and vercel rule when llms.txt is off and no signal is set', async () => {
     const dir = await mk({ agents: { skills: false } }, ['--no-llms-txt']);
     try {
-      expect(await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8')).toBe(md);
+      expect(await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8')).toBe(md + assets);
       const vj = await fs.readJson(path.join(dir, 'dist/vercel.json'));
-      expect(vj.headers).toHaveLength(1);
+      expect(vj.headers.filter((h) => !h.source.includes('docslit-assets'))).toHaveLength(1);
     } finally { await fs.remove(dir); }
   }, 180000);
 
@@ -244,7 +247,7 @@ describe('agent discovery headers', () => {
     const dir = await mk({ agents: { contentSignals: { search: true, aiTrain: false } } });
     try {
       expect(await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8')).toBe(md
-        + '\n/*\n  Link: </llms.txt>; rel="describedby llms-txt"; type="text/plain", </.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n  Content-Signal: search=yes, ai-train=no\n');
+        + '\n/*\n  Link: </llms.txt>; rel="describedby llms-txt"; type="text/plain", </.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"\n  Content-Signal: search=yes, ai-train=no\n' + assets);
       const vj = await fs.readJson(path.join(dir, 'dist/vercel.json'));
       expect(vj.headers[1]).toEqual({
         source: '/(.*)',
@@ -259,7 +262,7 @@ describe('agent discovery headers', () => {
   it('writes only Content-Signal when llms.txt is off', async () => {
     const dir = await mk({ agents: { skills: false, contentSignals: { aiInput: true } } }, ['--no-llms-txt']);
     try {
-      expect(await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8')).toBe(md + '\n/*\n  Content-Signal: ai-input=yes\n');
+      expect(await fs.readFile(path.join(dir, 'dist/_headers'), 'utf8')).toBe(md + '\n/*\n  Content-Signal: ai-input=yes\n' + assets);
     } finally { await fs.remove(dir); }
   }, 180000);
 });

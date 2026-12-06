@@ -103,11 +103,12 @@ describe('split component modules for static builds', () => {
     const { core, chunks } = buildComponentChunks();
     for (const src of Object.values(chunks)) {
       expect(src).toMatch(/^import \{ LitElement, html, css, nothing \} from 'lit';/);
-      expect(src).toContain("from './docslit-core.js';");
+      expect(src).toContain("from 'docslit-core';");
       expect(src).not.toContain('function _lazy(Base)');
     }
     expect(core).toMatch(/export \{ [^}]*\b_lazy\b[^}]*\};/);
-    expect(core).toContain("import(new URL('./docslit-c-' + c + '.js', import.meta.url).href)");
+    expect(core).toContain("import(new URL('./' + _DL_FILES[c], import.meta.url).href)");
+    expect(core).toContain('"code":"docslit-c-code.js"');
   });
 
   it('builds parseable, minified modules', async () => {
