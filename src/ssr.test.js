@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prerenderComponents, ssrAvailable } from './ssr.js';
 import { chunksForHtml } from './components/index.js';
+import { pageNeedsComponents, buildAppFile } from './template.js';
 
 const execFileAsync = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/docslit.js', import.meta.url));
@@ -48,6 +49,22 @@ describe.skipIf(!ssrAvailable())('prerenderComponents', () => {
   });
 });
 
+describe('pages without interactive components', () => {
+  it('need the component core only for tags not rendered at build time', () => {
+    expect(pageNeedsComponents('<p>x</p>')).toBe(false);
+    expect(pageNeedsComponents('<wc-callout type="tip" data-dl-ssr><template shadowrootmode="open"></template></wc-callout>')).toBe(false);
+    expect(pageNeedsComponents('<wc-callout data-dl-ssr=""></wc-callout><wc-code-block language="js">x</wc-code-block>')).toBe(true);
+    expect(pageNeedsComponents('<wc-icon name="x"></wc-icon>')).toBe(true);
+    expect(pageNeedsComponents('<wc-card data-dl-ssr-like="1"></wc-card>')).toBe(true);
+  });
+
+  it('the app imports the core when navigation brings in a component', async () => {
+    const app = await buildAppFile('static');
+    expect(app).toContain("_dlCoreP = import('docslit-core')");
+    expect(app).toMatch(/content\.innerHTML = [^\n]*\n\s*_dlEnsureCore\(content\);/);
+  });
+});
+
 describe.skipIf(!ssrAvailable())('built site', () => {
   let dir;
   afterEach(async () => { if (dir) await fs.remove(dir); });
@@ -63,11 +80,16 @@ describe.skipIf(!ssrAvailable())('built site', () => {
   it('renders components at build time by default', async () => {
     const html = await site({});
     expect(html).toMatch(/<wc-callout[^>]*data-dl-ssr[^>]*><template shadowrootmode="open">/);
+    // Nothing on the page upgrades in the browser, so it loads neither the core nor Lit.
+    expect(html).not.toMatch(/<script type="module" src="[^"]*docslit-core/);
+    expect(html).not.toContain('rel="modulepreload"');
+    expect(html).toContain('"docslit-core":');
   });
 
   it('build.prerender: false leaves rendering to the browser', async () => {
     const html = await site({ build: { prerender: false } });
     expect(html).not.toContain('data-dl-ssr');
+    expect(html).toMatch(/<script type="module" src="[^"]*docslit-core/);
     expect(html).not.toContain('shadowrootmode');
   });
 });

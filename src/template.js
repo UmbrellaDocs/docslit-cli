@@ -262,6 +262,12 @@ ${appBlock}
 </html>`;
 }
 
+/** Whether a page has a component that upgrades in the browser (any wc-* tag not rendered at build time). */
+export function pageNeedsComponents(html) {
+  for (const m of String(html).matchAll(/<wc-[a-z0-9-]+([^>]*)>/g)) if (!/\sdata-dl-ssr(?=[\s=>\/]|$)/.test(m[1])) return true;
+  return false;
+}
+
 export async function renderPage({ config: baseConfig, siteTheme = null, id, meta, html, draftPageIds = [], versionConfig = null, currentVersion = null, specData = null, apiMeta = null, pdfManifest = null, locale = null, ogImagePath = null, titleMap = null, navMeta = null, untranslated = false, translations = null, searchEnabled = true, llmsEnabled = baseConfig.build?.llmsTxt !== false }) {
   if (_prerender) html = await _prerender(html, id);
   const config = withApiTab(baseConfig, !!specData);
@@ -431,15 +437,18 @@ ${pdfManifest ? `<script>window.__DOCSLIT_PDF__ = ${JSON.stringify(pdfManifest)}
 <script>window.__DOCSLIT_PAGE_ID__ = ${JSON.stringify(id)};</script>
 <script type="importmap">${importMap}</script>
 <!--docslit-preload-->
-<script type="module" src="${assetPrefix}${_asset('docslit-core.js')}"></script>
+<!--docslit-core-->
 <script defer src="${assetPrefix}${_asset('docslit-app.js')}"></script>
 </body>
 </html>`;
   // Static pages load the small core module, which imports each component family on demand.
-  // Preload the families this page uses so they download in parallel with the core.
+  // Preload the families this page uses so they download in parallel with the core. A page
+  // whose components were all rendered at build time loads neither the core nor Lit; the app
+  // script imports the core if client-side navigation brings in a component (_dlEnsureCore).
   const preloads = chunksForHtml(page, _componentTagChunks())
     .map((c) => `<link rel="modulepreload" href="${assetPrefix}${_asset(`docslit-c-${c}.js`)}">`).join('\n');
-  const out = page.replace('<!--docslit-preload-->', preloads);
+  const core = pageNeedsComponents(page) ? `<script type="module" src="${assetPrefix}${_asset('docslit-core.js')}"></script>` : '';
+  const out = page.replace('<!--docslit-preload-->', preloads).replace('<!--docslit-core-->', core);
   const csp = cspOptions(config.build?.csp);
   return csp ? addContentSecurityPolicy(out, csp) : out;
 }
@@ -2039,6 +2048,25 @@ function buildStaticLoader() {
   return `
 const _htmlCache = {};
 
+// Pages whose components were all rendered at build time skip the component core (and Lit).
+// Import it once a page needs it: an interactive component arrives by client-side navigation,
+// or the browser cannot attach build-time shadow roots itself.
+var _dlCoreP = document.querySelector('script[type="module"][src*="docslit-core"]') ? true : null;
+function _dlNeedsCore(root) {
+  if (!root) return false;
+  if (!('shadowRootMode' in HTMLTemplateElement.prototype) && root.querySelector('template[shadowrootmode]')) return true;
+  var all = root.getElementsByTagName('*');
+  for (var i = 0; i < all.length; i++) {
+    if (all[i].localName.indexOf('wc-') === 0 && !all[i].hasAttribute('data-dl-ssr')) return true;
+  }
+  return false;
+}
+function _dlEnsureCore(root) {
+  if (_dlCoreP || !_dlNeedsCore(root)) return;
+  _dlCoreP = import('docslit-core').catch(function(e) { _dlCoreP = null; console.warn('[docslit] Could not load components:', e); });
+}
+_dlEnsureCore(document.body);
+
 async function _fetchPageHtml(id) {
   if (_htmlCache[id] !== undefined) return _htmlCache[id];
   try {
@@ -2091,6 +2119,7 @@ async function loadPage(id, el) {
   // leaves them inert, and the component loader attaches them.
   if (content.setHTMLUnsafe) content.setHTMLUnsafe(remoteContent ? remoteContent.innerHTML : '');
   else content.innerHTML = remoteContent ? remoteContent.innerHTML : '';
+  _dlEnsureCore(content);
   _wrapTables(content);
   _decorateContent(content);
   buildToc(content);

@@ -1413,9 +1413,16 @@ describe('renderPage — per-route HTML', () => {
   });
 
   it('references external JS files', async () => {
-    const html = await renderPage({ config, id: 'intro', meta, html: pageHtml, draftPageIds: [] });
+    const html = await renderPage({ config, id: 'intro', meta, html: pageHtml + '<wc-code-block language="js">x</wc-code-block>', draftPageIds: [] });
     expect(html).toContain('src="docslit-core.js"');
     expect(html).toContain('src="docslit-app.js"');
+  });
+
+  it('skips the component core on a page with no component to upgrade', async () => {
+    const html = await renderPage({ config, id: 'intro', meta, html: pageHtml, draftPageIds: [] });
+    expect(html).not.toContain('src="docslit-core.js"');
+    expect(html).toContain('src="docslit-app.js"');
+    expect(html).toContain('"docslit-core":"./docslit-core.js"');
   });
 
   it('sets __DOCSLIT_PAGE_ID__', async () => {
@@ -1450,7 +1457,7 @@ describe('renderPage — per-route HTML', () => {
   });
 
   it('computes asset prefix for nested page IDs', async () => {
-    const html = await renderPage({ config, id: 'commands/check', meta, html: pageHtml, draftPageIds: [] });
+    const html = await renderPage({ config, id: 'commands/check', meta, html: pageHtml + '<wc-tabs></wc-tabs>', draftPageIds: [] });
     expect(html).toContain('href="../docslit.css"');
     expect(html).toContain('src="../docslit-core.js"');
     expect(html).toContain('src="../docslit-app.js"');
