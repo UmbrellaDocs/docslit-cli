@@ -43,6 +43,7 @@ import { PREFERS_MARKDOWN_SRC } from './negotiation.js';
 import { extractCodeExamples } from './mcp/code-examples.js';
 import { buildDocsPrompts } from './mcp/prompts.js';
 import { pagesUseMath, writeKatexAssets } from './math.js';
+import { parsePages } from './parse-pool.js';
 import { resolveBuildOptions } from './build-options.js';
 import { contentHash, readGeneratorCache, writeGeneratorCache } from './build-cache.js';
 import { createOutputTracker } from './build-output.js';
@@ -469,9 +470,31 @@ async function prefillPageHighlights(cwd, ids, profiler) {
     const sources = await mapLimit(ids, DEFAULT_LIMIT, async (id) => {
       try { return await fs.readFile(path.join(cwd, 'docs', `${id}.md`), 'utf8'); } catch { return ''; }
     });
-    await prefillHighlights(sources);
-  } catch { /* best effort: the parse highlights anything missing */ }
-  profiler.end('highlight');
+    return (await prefillHighlights(sources)).entries;
+  } catch { /* best effort: the parse highlights anything missing */ } finally {
+    profiler.end('highlight');
+  }
+  return [];
+}
+
+/**
+ * Parse the pages `ids` of the current docs/ folder, in worker threads for large sites
+ * (src/parse-pool.js). Missing files come back as { id, notFound: true }.
+ */
+async function parseSitePages({ config, cwd, ids, incremental, profiler, parseOpts }) {
+  const docsRoot = path.join(cwd, 'docs');
+  const sources = await mapLimit(ids, DEFAULT_LIMIT, async (id) => {
+    const mdPath = path.join(docsRoot, `${id}.md`);
+    if (!await pathExists(mdPath)) return null;
+    return { id, mdPath, raw: await fs.readFile(mdPath, 'utf8'), parseOpts: { ...parseOpts, docsRoot, pagePath: mdPath } };
+  });
+  const jobs = sources.filter(Boolean);
+  const highlights = await prefillPageHighlights(cwd, ids, profiler);
+  profiler.start('parse');
+  const parsed = await parsePages(jobs, { config, cwd, incremental, onWarning: warnPage, highlights });
+  profiler.end('parse');
+  let j = 0;
+  return sources.map((src, i) => (src ? parsed[j++] : { id: ids[i], notFound: true }));
 }
 
 async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions, siteTheme, hooks, basePath, profiler, outputTracker }) {
@@ -500,26 +523,10 @@ async function buildSingle({ config, cwd, outDir, out, buildOptions, pdfOptions,
     }
   }
 
-  await prefillPageHighlights(cwd, pageIds, profiler);
-  profiler.start('parse');
-  const parseResults = await mapLimit(pageIds, DEFAULT_LIMIT, async (id) => {
-    const mdPath = path.join(cwd, 'docs', `${id}.md`);
-    if (!await pathExists(mdPath)) return { id, notFound: true };
-    const raw = await fs.readFile(mdPath, 'utf8');
-    return parsePageWithCache({
-      id,
-      mdPath,
-      raw,
-      parseOpts: {
-        onWarning: warnPage,
-        docsRoot: path.join(cwd, 'docs'),
-        pagePath: mdPath,
-        globalAttributes: getRuntimeAttributes(config),
-      },
-      incremental,
-    });
+  const parseResults = await parseSitePages({
+    config, cwd, ids: pageIds, incremental, profiler,
+    parseOpts: { globalAttributes: getRuntimeAttributes(config) },
   });
-  profiler.end('parse');
 
   for (const result of parseResults) {
     if (result.notFound) {
@@ -747,30 +754,13 @@ async function buildVersioned({ config, versionConfig, cwd, outDir, out, buildOp
   const draftPageIds = [];
   let built = 0;
 
-  await prefillPageHighlights(cwd, defaultPageIds, profiler);
-  profiler.start('parse');
-  const defaultParseResults = await mapLimit(defaultPageIds, DEFAULT_LIMIT, async (id) => {
-    const mdPath = path.join(cwd, 'docs', `${id}.md`);
-    if (!await pathExists(mdPath)) return null;
-    const raw = await fs.readFile(mdPath, 'utf8');
-    return parsePageWithCache({
-      id,
-      mdPath,
-      raw,
-      parseOpts: {
-        onWarning: warnPage,
-        docsRoot: path.join(cwd, 'docs'),
-        pagePath: mdPath,
-        globalAttributes: getRuntimeAttributes(config, defaultVersion, defaultBranch),
-        basePath,
-      },
-      incremental,
-    });
+  const defaultParseResults = await parseSitePages({
+    config, cwd, ids: defaultPageIds, incremental, profiler,
+    parseOpts: { globalAttributes: getRuntimeAttributes(config, defaultVersion, defaultBranch), basePath },
   });
-  profiler.end('parse');
 
   for (const result of defaultParseResults) {
-    if (!result) continue;
+    if (result.notFound) continue;
     let { id, meta, html, preprocessedMarkdown } = result;
     if (meta.draft === true) { draftPageIds.push(id); continue; }
     if (specData && resolveSpecRefs) html = resolveSpecRefs(html, specData);

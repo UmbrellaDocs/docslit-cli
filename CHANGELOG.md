@@ -33,7 +33,11 @@ All notable changes to docslit are listed here. Newest versions are at the top.
 
 - **Smaller app script.** Search, the sidebar filter and WebMCP now load from their own small files the first time a visitor uses them (opening search, focusing the filter, or a browser that supports WebMCP on a site that enabled it). The app script every page loads drops from 19.5 KB to 15.6 KB (minified and gzipped). Hovering or focusing the search button still fetches search in the background, so it opens without a wait. The plain-named `docslit-app.js` keeps everything in one file for anything that links it directly.
 
+- **Pages parse in parallel on larger sites.** Sites with 50 or more pages, built on a machine with 4 or more cores, now parse their Markdown in worker threads. Clean builds got up to 14% faster on 4 cores (Vue.js docs 6.2 s to 5.4 s, Material for MkDocs 7.0 s to 6.0 s; the Prettier docs, which spend most of their time highlighting code, about 2%). Output is unchanged. Smaller sites and 2-core machines (where this measured no gain) parse on the main thread as before. Set `DOCSLIT_PARSE_WORKERS` to a number of workers to override, or to `0` to turn it off.
+
 ### Bug fixes
+
+- **Code blocks inside lists are always highlighted.** A fenced code block indented under a list item (or a `~~~` fence) did not load its language's grammar, so it was coloured only if another page that loaded the same grammar happened to be parsed first. On the Vue.js docs, 18 pages had uncoloured blocks.
 
 - **Invalid frontmatter no longer crashes the CLI.** A page whose frontmatter is not valid YAML, most often a value with an unquoted `: ` such as `description: Notes for 0.3: agent skills`, made `docslit validate` and `docslit build` exit with a stack trace, and `docslit lint` passed the page. All three now report a `frontmatter-invalid` error with the file, the line and a fix (`Quote the value: description: "Notes for 0.3: agent skills"`). Validate goes on to check the rest of the site; build stops with that message.
 
