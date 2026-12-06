@@ -1,4 +1,5 @@
-import matter, { titleFromMarkdown } from './frontmatter.js';
+import path from 'node:path';
+import matter, { titleFromMarkdown, FrontmatterError } from './frontmatter.js';
 import { preprocessDoc, assertNoPreprocessErrors } from './preprocess.js';
 import { renderMarkdown } from './unified.js';
 import { ensureLangs } from './highlighter.js';
@@ -15,7 +16,12 @@ function getVersionSlug(meta, opts) {
 }
 
 export async function parseDoc(rawContent, opts = {}) {
-  const { data: meta, content: rawBody } = matter(rawContent);
+  let meta, rawBody;
+  try {
+    ({ data: meta, content: rawBody } = matter(rawContent));
+  } catch (e) {
+    throw e instanceof FrontmatterError && opts.pagePath ? e.withFile(path.relative(process.cwd(), opts.pagePath)) : e;
+  }
   // The H1 fills in a missing title for navigation and <title>, but it is not
   // authored frontmatter, so it stays out of the Markdown copy (see below).
   let derivedTitle = false;
