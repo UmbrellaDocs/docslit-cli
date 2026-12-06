@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import { ensureDir, writeFileIfChanged, copyFileIfChanged, pathExists } from './fs-helpers.js';
 import { getOpenAPIConfig } from './config.js';
 import { parseDoc } from './markdown.js';
-import { buildStylesFile, buildComponentFiles, buildAppFile, LIT_VENDOR_FILES, LIT_VENDOR_DIR, ASSET_DIR, hashedAssetName, setAssetNames } from './template.js';
+import { buildStylesFile, buildComponentFiles, buildAppFile, buildAppHookSource, APP_HOOKS, minifyScript, LIT_VENDOR_FILES, LIT_VENDOR_DIR, ASSET_DIR, hashedAssetName, setAssetNames } from './template.js';
 import { generateOgImages, ogColorsFromTheme } from './og-image.js';
 import { themeFontFiles, fontFaceCss, FONT_DIR } from './fonts.js';
 import { resolveSiteThemeSync } from './themes.js';
@@ -94,7 +94,19 @@ export async function buildSharedAssets({ minify, siteTheme, incremental }) {
     hashedCss = `${css}\n${fontFaceCss(faces, (file) => names[`font:${file}`].slice(ASSET_DIR.length + 1))}`;
     files['docslit.css'] = `${css}\n${fontFaceCss(faces, (file) => names[`font:${file}`])}`;
   }
-  for (const [logical, src] of [['docslit.css', hashedCss], ['docslit-app.js', app]]) {
+  // The hashed app script loads search, the sidebar filter and WebMCP from their own files on
+  // first use; the plain-named docslit-app.js keeps them inline.
+  const hookFiles = Object.fromEntries(APP_HOOKS.map((hook) => [hook, null]));
+  await Promise.all(APP_HOOKS.map(async (hook) => {
+    const raw = buildAppHookSource(hook);
+    const src = minify ? await minifyScript(raw, incremental) : raw;
+    const logical = `docslit-h-${hook}.js`;
+    names[logical] = hashedAssetName(logical, src);
+    files[names[logical]] = src;
+    hookFiles[hook] = names[logical].slice(ASSET_DIR.length + 1);
+  }));
+  const hookedApp = await buildAppFile('static', { minify, incremental, hooks: hookFiles });
+  for (const [logical, src] of [['docslit.css', hashedCss], ['docslit-app.js', hookedApp]]) {
     names[logical] = hashedAssetName(logical, src);
     files[names[logical]] = src;
   }

@@ -71,6 +71,8 @@ async function _minify(code, loader, incremental) {
   return result.code;
 }
 const _minifyJS = (code, incremental = false) => _minify(code, 'js', incremental);
+/** Minify a classic app script (build-helpers: on-demand app hooks). */
+export const minifyScript = _minifyJS;
 const _minifyCSS = (code, incremental = false) => _minify(code, 'css', incremental);
 
 export async function renderShell({ config: baseConfig, siteTheme = null, mode = 'dev', port = 3000, out = 'dist', pagesData = null, offline = false, draftPageIds = [], versionConfig = null, currentVersion = null, searchIndex = null, minify = false, specData = null, apiMeta = null, vendorData = null, pdfManifest = null, locale = null, titleMap = null, navMeta = null }) {
@@ -512,10 +514,10 @@ export function setAssetNames(names) { _assetNames = names; }
 
 function _asset(name) { return _assetNames?.[name] || name; }
 
-export async function buildAppFile(mode = 'static', { minify = false, incremental = false } = {}) {
+export async function buildAppFile(mode = 'static', { minify = false, incremental = false, hooks = null } = {}) {
   const loaderScript = mode === 'dev' ? buildDevLoader() : buildStaticLoader();
   const wsScript = mode === 'dev' ? buildWsScript(3000) : '';
-  const raw = buildAppScript(mode, loaderScript, wsScript);
+  const raw = buildAppScript(mode, loaderScript, wsScript, false, hooks);
   return minify ? _minifyJS(raw, incremental) : raw;
 }
 
@@ -1123,17 +1125,78 @@ document.addEventListener('click', function(e) {
 `;
 }
 
-function buildAppScript(mode, loaderScript, wsScript, offline = false) {
+// Parts of the app script that a page needs only once a visitor uses them. Hashed static builds
+// ship each as its own classic script (docslit-assets/docslit-h-<name>.<hash>.js) and the app
+// loads it on first use; dev, offline and the plain-named docslit-app.js keep them inline.
+export const APP_HOOKS = ['search', 'filter', 'webmcp'];
+
+/** Source of one on-demand app hook (see APP_HOOKS). */
+export function buildAppHookSource(name, mode = 'static', offline = false) {
+  if (name === 'search') return buildSearchScript(mode, offline);
+  if (name === 'filter') return buildSidebarFilterScript();
+  if (name === 'webmcp') return WEBMCP_RUNTIME;
+  throw new Error(`Unknown app hook "${name}"`);
+}
+
+// Loader and stand-ins used when the hooks are separate files. A stand-in loads its hook, whose
+// function declarations replace the stand-ins on window, then calls the real function.
+function buildHookLoader(hooks) {
+  const stub = (hook, fn) => `function ${fn}() { return _dlHookCall('${hook}', '${fn}', arguments); }\n${fn}.__dlStub = 1;`;
+  return `
+// ── ON-DEMAND HOOKS ───────────────────────────────────────────────────────
+var _DL_HOOKS = ${JSON.stringify(hooks)};
+var _DL_APP_SRC = (document.currentScript && document.currentScript.src) || '';
+var _dlHookP = {};
+function _dlHook(name) {
+  if (_dlHookP[name]) return _dlHookP[name];
+  _dlHookP[name] = new Promise(function(resolve, reject) {
+    var s = document.createElement('script');
+    s.src = new URL(_DL_HOOKS[name], _DL_APP_SRC || document.baseURI).href;
+    s.onload = function() { resolve(); };
+    s.onerror = function() { delete _dlHookP[name]; reject(new Error('Could not load ' + s.src)); };
+    document.head.appendChild(s);
+  });
+  return _dlHookP[name];
+}
+function _dlHookCall(hook, fn, args) {
+  return _dlHook(hook).then(function() {
+    var f = window[fn];
+    if (typeof f === 'function' && !f.__dlStub) return f.apply(null, args);
+  });
+}
+${['openSearch', 'handleOverlayClick', 'handleSearchInput', 'handleSearchKey', 'selectSearchItem', '_prefetchSearch'].map((f) => stub('search', f)).join('\n')}
+function closeSearch() { if (_dlHookP.search) return _dlHookCall('search', 'closeSearch', arguments); }
+closeSearch.__dlStub = 1;
+${['_filterSidebar', '_filterKey', '_clearSidebarFilter'].map((f) => stub('filter', f)).join('\n')}
+document.addEventListener('focusin', function(e) {
+  if (e.target && e.target.id === 'sidebar-filter') _dlHook('filter').catch(function() {});
+});
+if (window.__DOCSLIT_WEBMCP__) {
+  var _dlMc = document.modelContext || navigator.modelContext;
+  if (_dlMc && typeof _dlMc.registerTool === 'function') {
+    _dlHook('search').then(function() { return _dlHook('webmcp'); }).catch(function(e) { console.warn('[docslit] WebMCP:', e); });
+  }
+}
+`;
+}
+
+/**
+ * @param {object|null} hooks hook name -> file name next to the app script; null keeps every
+ *   part inline.
+ */
+function buildAppScript(mode, loaderScript, wsScript, offline = false, hooks = null) {
+  const filterScript = hooks ? '' : buildSidebarFilterScript();
   return `var _OFFLINE = ${offline ? 'true' : 'false'};
 ${buildTheme()}
 ${buildA11y()}
 ${buildAnnouncementRuntime()}
 ${buildReaderRuntime(mode, offline)}
 ${CONTEXTUAL_RUNTIME}
-${WEBMCP_RUNTIME}
+${hooks ? buildHookLoader(hooks) : WEBMCP_RUNTIME}
 ${NAV_RUNTIME_JS}
 ${loaderScript}
-${buildSearchScript(mode, offline)}
+${hooks ? '' : buildSearchScript(mode, offline)}
+${buildSearchBoot()}
 ${wsScript}
 
 // ── COLLAPSIBLE SIDEBAR GROUPS ────────────────────────────────────────────
@@ -1522,150 +1585,7 @@ function switchVersion(v) {
   window.location.href = _docsRoot() + v + '/' + pageId;
 }
 
-// ── SIDEBAR FILTER ───────────────────────────────────────────────────────
-var _filterIdx = -1;
-
-function _getVisibleItems() {
-  return Array.from(document.querySelectorAll('.sidebar-item')).filter(function(el) {
-    return el.style.display !== 'none' && el.offsetParent !== null;
-  });
-}
-
-function _updateFilterActive() {
-  var items = _getVisibleItems();
-  items.forEach(function(el, i) {
-    el.classList.toggle('filter-focus', i === _filterIdx);
-  });
-  if (_filterIdx >= 0 && items[_filterIdx]) {
-    items[_filterIdx].scrollIntoView({ block: 'nearest' });
-  }
-}
-
-function _filterSidebar(query) {
-  var clearBtn = document.getElementById('sidebar-filter-clear');
-  clearBtn.classList.toggle('visible', query.length > 0);
-
-  // With tabs only the visible pane is filtered.
-  var scrollRoot = document.getElementById('sidebar-scroll');
-  var scroll = scrollRoot.querySelector('.sidebar-pane:not([hidden])') || scrollRoot;
-  var q = query.trim().toLowerCase();
-
-  scroll.querySelectorAll('.sidebar-item').forEach(function(item) {
-    if (!item.dataset.label) {
-      var labelEl = item.querySelector('.sidebar-item-label, .api-nav-label');
-      item.dataset.label = labelEl ? labelEl.textContent : item.textContent;
-    }
-  });
-  scroll.querySelectorAll('.sidebar-link').forEach(function(l) { l.style.display = q ? 'none' : ''; });
-
-  var noResults = scroll.querySelector('.sidebar-no-results');
-  if (noResults) noResults.remove();
-
-  _filterIdx = -1;
-
-  if (!q) {
-    scroll.querySelectorAll('.sidebar-item').forEach(function(item) {
-      var target = item.querySelector('.sidebar-item-label, .api-nav-label') || item;
-      target.innerHTML = _escFilter(item.dataset.label);
-      item.style.display = '';
-      item.classList.remove('filter-focus');
-    });
-    scroll.querySelectorAll('.sidebar-section').forEach(function(s) { s.style.display = ''; });
-    scroll.querySelectorAll('.sidebar-group-title').forEach(function(g) { g.style.display = ''; });
-    _sbRestore();
-    return;
-  }
-
-  var anyVisible = false;
-  scroll.querySelectorAll('.sidebar-section').forEach(function(section) {
-    var items = section.querySelectorAll('.sidebar-item');
-    var groupVisible = false;
-
-    items.forEach(function(item) {
-      item.classList.remove('filter-focus');
-      var text = item.dataset.label;
-      var lower = text.toLowerCase();
-      var idx = lower.indexOf(q);
-      if (item.classList.contains('sidebar-group-root')) { if (idx >= 0) { groupVisible = true; anyVisible = true; } return; }
-      if (idx >= 0) {
-        var target = item.querySelector('.sidebar-item-label, .api-nav-label') || item;
-        target.innerHTML = _escFilter(text.slice(0, idx))
-          + '<mark class="filter-hl">' + _escFilter(text.slice(idx, idx + q.length)) + '</mark>'
-          + _escFilter(text.slice(idx + q.length));
-        item.style.display = '';
-        groupVisible = true;
-        anyVisible = true;
-      } else {
-        item.style.display = 'none';
-      }
-    });
-
-    section.style.display = groupVisible ? '' : 'none';
-    if (groupVisible) section.querySelectorAll('details.sidebar-details').forEach(function(d) {
-      if (Array.prototype.some.call(d.querySelectorAll('.sidebar-item'), function(i) { return i.style.display !== 'none'; })) _sbSet(d, true);
-    });
-    var gt = section.querySelector('.sidebar-group-title');
-    if (gt) gt.style.display = groupVisible ? '' : 'none';
-  });
-
-  if (!anyVisible) {
-    var msg = document.createElement('div');
-    msg.className = 'sidebar-no-results';
-    msg.textContent = 'No pages match \\u201c' + query.trim() + '\\u201d';
-    scroll.appendChild(msg);
-  }
-}
-
-function _filterKey(e) {
-  var items = _getVisibleItems();
-  if (!items.length) return;
-  var input = document.getElementById('sidebar-filter');
-
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    _filterIdx = Math.min(_filterIdx + 1, items.length - 1);
-    _updateFilterActive();
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    if (_filterIdx <= 0) { _filterIdx = -1; _updateFilterActive(); return; }
-    _filterIdx--;
-    _updateFilterActive();
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    if (_filterIdx >= 0 && items[_filterIdx]) {
-      var id = items[_filterIdx].dataset.page;
-      input.value = '';
-      _filterSidebar('');
-      loadPage(id, items[_filterIdx]);
-      if (window.innerWidth <= 1024) closeSidebar();
-    } else if (items.length === 1) {
-      var id = items[0].dataset.page;
-      input.value = '';
-      _filterSidebar('');
-      loadPage(id, items[0]);
-      if (window.innerWidth <= 1024) closeSidebar();
-    }
-  } else if (e.key === 'Escape') {
-    if (input.value) {
-      e.preventDefault();
-      e.stopPropagation();
-      input.value = '';
-      _filterSidebar('');
-    }
-  }
-}
-
-function _clearSidebarFilter() {
-  var input = document.getElementById('sidebar-filter');
-  input.value = '';
-  input.focus();
-  _filterSidebar('');
-}
-
-function _escFilter(s) {
-  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
+${filterScript}
 function _docsBase() {
   var configured = window.__DOCSLIT_BASE_PATH__ || '';
   var locale = window.__DOCSLIT_LOCALE__;
@@ -2725,6 +2645,18 @@ function selectSearchItem(el) {
   });
 }
 
+window.openSearch = openSearch;
+window.closeSearch = closeSearch;
+window.handleOverlayClick = handleOverlayClick;
+window.handleSearchInput = handleSearchInput;
+window.handleSearchKey = handleSearchKey;
+window.selectSearchItem = selectSearchItem;
+`;
+}
+
+/** Search entry points that stay in the app script: the shortcut, the trigger prefetch, the key labels. */
+function buildSearchBoot() {
+  return `
 document.addEventListener('keydown', function(e) {
   if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
     var overlay = document.getElementById('search-overlay');
@@ -2752,12 +2684,156 @@ document.addEventListener('keydown', function(e) {
   }
 })();
 
-window.openSearch = openSearch;
-window.closeSearch = closeSearch;
-window.handleOverlayClick = handleOverlayClick;
-window.handleSearchInput = handleSearchInput;
-window.handleSearchKey = handleSearchKey;
-window.selectSearchItem = selectSearchItem;
+`;
+}
+
+/** The sidebar filter (an on-demand hook in hashed static builds). */
+function buildSidebarFilterScript() {
+  return `
+// ── SIDEBAR FILTER ───────────────────────────────────────────────────────
+var _filterIdx = -1;
+
+function _getVisibleItems() {
+  return Array.from(document.querySelectorAll('.sidebar-item')).filter(function(el) {
+    return el.style.display !== 'none' && el.offsetParent !== null;
+  });
+}
+
+function _updateFilterActive() {
+  var items = _getVisibleItems();
+  items.forEach(function(el, i) {
+    el.classList.toggle('filter-focus', i === _filterIdx);
+  });
+  if (_filterIdx >= 0 && items[_filterIdx]) {
+    items[_filterIdx].scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function _filterSidebar(query) {
+  var clearBtn = document.getElementById('sidebar-filter-clear');
+  clearBtn.classList.toggle('visible', query.length > 0);
+
+  // With tabs only the visible pane is filtered.
+  var scrollRoot = document.getElementById('sidebar-scroll');
+  var scroll = scrollRoot.querySelector('.sidebar-pane:not([hidden])') || scrollRoot;
+  var q = query.trim().toLowerCase();
+
+  scroll.querySelectorAll('.sidebar-item').forEach(function(item) {
+    if (!item.dataset.label) {
+      var labelEl = item.querySelector('.sidebar-item-label, .api-nav-label');
+      item.dataset.label = labelEl ? labelEl.textContent : item.textContent;
+    }
+  });
+  scroll.querySelectorAll('.sidebar-link').forEach(function(l) { l.style.display = q ? 'none' : ''; });
+
+  var noResults = scroll.querySelector('.sidebar-no-results');
+  if (noResults) noResults.remove();
+
+  _filterIdx = -1;
+
+  if (!q) {
+    scroll.querySelectorAll('.sidebar-item').forEach(function(item) {
+      var target = item.querySelector('.sidebar-item-label, .api-nav-label') || item;
+      target.innerHTML = _escFilter(item.dataset.label);
+      item.style.display = '';
+      item.classList.remove('filter-focus');
+    });
+    scroll.querySelectorAll('.sidebar-section').forEach(function(s) { s.style.display = ''; });
+    scroll.querySelectorAll('.sidebar-group-title').forEach(function(g) { g.style.display = ''; });
+    _sbRestore();
+    return;
+  }
+
+  var anyVisible = false;
+  scroll.querySelectorAll('.sidebar-section').forEach(function(section) {
+    var items = section.querySelectorAll('.sidebar-item');
+    var groupVisible = false;
+
+    items.forEach(function(item) {
+      item.classList.remove('filter-focus');
+      var text = item.dataset.label;
+      var lower = text.toLowerCase();
+      var idx = lower.indexOf(q);
+      if (item.classList.contains('sidebar-group-root')) { if (idx >= 0) { groupVisible = true; anyVisible = true; } return; }
+      if (idx >= 0) {
+        var target = item.querySelector('.sidebar-item-label, .api-nav-label') || item;
+        target.innerHTML = _escFilter(text.slice(0, idx))
+          + '<mark class="filter-hl">' + _escFilter(text.slice(idx, idx + q.length)) + '</mark>'
+          + _escFilter(text.slice(idx + q.length));
+        item.style.display = '';
+        groupVisible = true;
+        anyVisible = true;
+      } else {
+        item.style.display = 'none';
+      }
+    });
+
+    section.style.display = groupVisible ? '' : 'none';
+    if (groupVisible) section.querySelectorAll('details.sidebar-details').forEach(function(d) {
+      if (Array.prototype.some.call(d.querySelectorAll('.sidebar-item'), function(i) { return i.style.display !== 'none'; })) _sbSet(d, true);
+    });
+    var gt = section.querySelector('.sidebar-group-title');
+    if (gt) gt.style.display = groupVisible ? '' : 'none';
+  });
+
+  if (!anyVisible) {
+    var msg = document.createElement('div');
+    msg.className = 'sidebar-no-results';
+    msg.textContent = 'No pages match \\u201c' + query.trim() + '\\u201d';
+    scroll.appendChild(msg);
+  }
+}
+
+function _filterKey(e) {
+  var items = _getVisibleItems();
+  if (!items.length) return;
+  var input = document.getElementById('sidebar-filter');
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    _filterIdx = Math.min(_filterIdx + 1, items.length - 1);
+    _updateFilterActive();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (_filterIdx <= 0) { _filterIdx = -1; _updateFilterActive(); return; }
+    _filterIdx--;
+    _updateFilterActive();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (_filterIdx >= 0 && items[_filterIdx]) {
+      var id = items[_filterIdx].dataset.page;
+      input.value = '';
+      _filterSidebar('');
+      loadPage(id, items[_filterIdx]);
+      if (window.innerWidth <= 1024) closeSidebar();
+    } else if (items.length === 1) {
+      var id = items[0].dataset.page;
+      input.value = '';
+      _filterSidebar('');
+      loadPage(id, items[0]);
+      if (window.innerWidth <= 1024) closeSidebar();
+    }
+  } else if (e.key === 'Escape') {
+    if (input.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      input.value = '';
+      _filterSidebar('');
+    }
+  }
+}
+
+function _clearSidebarFilter() {
+  var input = document.getElementById('sidebar-filter');
+  input.value = '';
+  input.focus();
+  _filterSidebar('');
+}
+
+function _escFilter(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
 `;
 }
 

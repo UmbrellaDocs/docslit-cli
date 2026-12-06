@@ -297,9 +297,10 @@ describe('build filesystem behavior', () => {
     const css = await readFile(path.join(dir, 'dist', 'docslit.css'), 'utf8');
     const js = await readFile(path.join(dir, 'dist', 'docslit.js'), 'utf8');
     const app = await readFile(path.join(dir, 'dist', 'docslit-app.js'), 'utf8');
-    // One minify per asset: the stylesheet plus every docslit*.js module (full bundle, plus the
-    // hashed app, core and family modules in docslit-assets/).
-    const jsCount = 1 + (await readdir(path.join(dir, 'dist', 'docslit-assets'))).filter((f) => /^docslit.*\.js$/.test(f)).length;
+    // One minify per asset: the stylesheet plus every docslit*.js module (full bundle and the
+    // plain-named app with its hooks inline, plus the hashed app, hooks, core and family modules
+    // in docslit-assets/).
+    const jsCount = 2 + (await readdir(path.join(dir, 'dist', 'docslit-assets'))).filter((f) => /^docslit.*\.js$/.test(f)).length;
     expect(jsCount).toBeGreaterThan(3);
     const assets = 1 + jsCount;
     expect((await transforms()).sort()).toEqual(['css', ...Array(jsCount).fill('js')]);

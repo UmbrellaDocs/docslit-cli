@@ -6,7 +6,7 @@ import fs from './fsx.js';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hashedAssetName, buildComponentFiles, setAssetNames, renderPage } from './template.js';
+import { hashedAssetName, buildComponentFiles, setAssetNames, renderPage, buildAppFile, buildAppHookSource, APP_HOOKS } from './template.js';
 
 const execFileAsync = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/docslit.js', import.meta.url));
@@ -40,6 +40,41 @@ describe('hashed asset names', () => {
   });
 });
 
+describe('on-demand app hooks', () => {
+  const hooks = { search: 'docslit-h-search.a.js', filter: 'docslit-h-filter.b.js', webmcp: 'docslit-h-webmcp.c.js' };
+
+  it('the hooked app loads search, the sidebar filter and WebMCP on first use', async () => {
+    const app = await buildAppFile('static', { hooks });
+    expect(app).toContain(`var _DL_HOOKS = ${JSON.stringify(hooks)};`);
+    expect(app).not.toContain('function _searchDocs(');
+    expect(app).not.toContain('function _getVisibleItems(');
+    expect(app).not.toContain('_initWebMcp');
+    // Stand-ins keep the inline handlers working until the hook has loaded.
+    for (const fn of ['openSearch', 'closeSearch', 'handleSearchInput', 'selectSearchItem', '_filterSidebar', '_filterKey', '_clearSidebarFilter']) {
+      expect(app).toMatch(new RegExp(`function ${fn}\\(\\) \\{[^\\n]*_dlHookCall\\('(search|filter)', '${fn}'`));
+    }
+    // The shortcut and the trigger prefetch stay in the app script.
+    expect(app).toContain("e.key === 'k'");
+    expect(app).toContain("trigger.addEventListener('pointerenter', _prefetchSearch");
+    expect(() => new Function(app)).not.toThrow();
+  });
+
+  it('each hook defines the functions its stand-ins hand over to', () => {
+    expect(buildAppHookSource('search')).toMatch(/function openSearch\(\)[\s\S]*function selectSearchItem\(/);
+    expect(buildAppHookSource('filter')).toMatch(/function _filterSidebar\(query\)[\s\S]*function _clearSidebarFilter\(/);
+    expect(buildAppHookSource('webmcp')).toContain('_initWebMcp');
+    for (const h of APP_HOOKS) expect(() => new Function(buildAppHookSource(h))).not.toThrow();
+  });
+
+  it('the app without hooks keeps every part inline', async () => {
+    const app = await buildAppFile('static');
+    expect(app).not.toContain('_DL_HOOKS');
+    expect(app).toContain('function _searchDocs(');
+    expect(app).toContain('function _getVisibleItems(');
+    expect(app).toContain('_initWebMcp');
+  });
+});
+
 describe('built site', () => {
   let dir;
   afterEach(async () => { if (dir) await fs.remove(dir); });
@@ -55,6 +90,13 @@ describe('built site', () => {
     const refs = [...html.matchAll(/(?:href|src)="(docslit-assets\/[^"]+)"|"(\.\/docslit-assets\/[^"]+)"/g)].map((m) => (m[1] || m[2]).replace(/^\.\//, ''));
     expect(refs.length).toBeGreaterThan(5);
     for (const ref of refs) expect(await fs.pathExists(path.join(dist, ref)), ref).toBe(true);
+    // The hashed app names its hooks, which sit next to it.
+    const appRef = refs.find((r) => /docslit-app\.[0-9a-f]{10}\.js$/.test(r));
+    const hooked = await fs.readFile(path.join(dist, appRef), 'utf8');
+    const hookFiles = [...hooked.matchAll(/docslit-h-[a-z]+\.[0-9a-f]{10}\.js/g)].map((m) => m[0]);
+    expect(new Set(hookFiles).size).toBe(3);
+    for (const f of hookFiles) expect(await fs.pathExists(path.join(dist, 'docslit-assets', f)), f).toBe(true);
+    expect(await fs.readFile(path.join(dist, 'docslit-app.js'), 'utf8')).not.toContain('docslit-h-');
     expect(await fs.readFile(path.join(dist, '_headers'), 'utf8')).toContain('# BEGIN DocsLit asset caching\n/docslit-assets/*\n  Cache-Control: public, max-age=31536000, immutable\n# END DocsLit asset caching\n');
     const vj = await fs.readJson(path.join(dist, 'vercel.json'));
     expect(vj.headers).toContainEqual({ source: '/docslit-assets/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] });
